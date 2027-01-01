@@ -27,13 +27,24 @@ class HeadlessTest extends TestCase
         $config = $this->app->make(SocialLoginManager::class)->clientConfig();
 
         $this->assertSame('/social-auth/state', $config['state_url']);
-        $this->assertSame(['naver', 'kakao'], array_column($config['providers'], 'name'));
+        $this->assertSame(['naver', 'kakao', 'google'], array_column($config['providers'], 'name'));
         $this->assertSame('test-kakao-javascript-key', $config['providers'][1]['client_id']);
         $this->assertSame('카카오 로그인', $config['providers'][1]['button_labels']['login']);
         $this->assertSame(route('social-auth.callback', 'kakao'), $config['providers'][1]['redirect_url']);
         $json = (string) json_encode($config);
         $this->assertStringNotContainsString('secret', $json);
         $this->assertStringNotContainsString('test-kakao-client-id', $json);
+    }
+
+    public function test_client_config_tells_where_google_gets_its_nonce_and_sends_its_credential(): void
+    {
+        $google = $this->app->make(SocialLoginManager::class)->clientConfig()['providers'][2];
+
+        $this->assertSame('google', $google['name']);
+        $this->assertSame(
+            ['/social-auth/nonce', '/social-auth/google/callback', '/social-auth/google/connect'],
+            [$google['nonce_url'], $google['callback_url'], $google['connect_url']],
+        );
     }
 
     public function test_consent_data_holds_the_terms_but_no_profile_or_token(): void

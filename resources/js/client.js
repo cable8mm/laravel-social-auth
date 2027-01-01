@@ -48,7 +48,10 @@ async function fetchState(config, provider, context, redirect) {
 /** Load the provider's SDK ahead of the click. */
 export async function preload(config, name) {
     const { sdk_url: sdkUrl } = findProvider(config, name);
-    if (sdkUrl) await loadScript(sdkUrl);
+    if (!sdkUrl) return;
+    // Google writes its button in the language of the page only when its script is loaded with it.
+    const language = name === 'google' && document.documentElement.lang;
+    await loadScript(language ? `${sdkUrl}?hl=${encodeURIComponent(language)}` : sdkUrl);
 }
 
 /**
@@ -57,6 +60,8 @@ export async function preload(config, name) {
  * redirect: the page to return to; the current page by default.
  */
 export async function startLogin(config, name, { context = 'login', redirect } = {}) {
+    if (name === 'google') throw new Error('Google draws its own button. Use renderGoogleButton().');
+
     const provider = findProvider(config, name);
     await preload(config, name);
     const state = await fetchState(config, name, context, redirect);
@@ -93,4 +98,105 @@ export async function startLogin(config, name, { context = 'login', redirect } =
     url.searchParams.set('redirect_uri', provider.redirect_url);
     url.searchParams.set('state', state);
     window.location.assign(url.toString());
+}
+
+/** Google does not support sign-in inside other apps, such as KakaoTalk, where its button would lead nowhere. */
+export function supportsGoogle() {
+    return !/KAKAOTALK|NAVER\(inapp|DaumApps|Line\/|Instagram|FBAN|FBAV|; wv\)/i.test(window.navigator.userAgent);
+}
+
+const currentPage = () => window.location.pathname + window.location.search;
+
+async function fetchNonce(provider, redirect) {
+    const url = new URL(provider.nonce_url, window.location.origin);
+    url.searchParams.set('redirect', redirect || currentPage());
+
+    const response = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    if (!response.ok) throw new Error(`Could not start the sign-in (HTTP ${response.status}).`);
+
+    return (await response.json()).nonce;
+}
+
+/** Laravel renews this cookie with every answer, so it also fits a page that was delivered from a cache. */
+function csrfHeaders() {
+    const cookie = document.cookie.split('; ').find(item => item.startsWith('XSRF-TOKEN='));
+    if (cookie) return { 'X-XSRF-TOKEN': decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) };
+
+    const token = document.querySelector('meta[name="csrf-token"]')?.content;
+
+    return token ? { 'X-CSRF-TOKEN': token } : {};
+}
+
+async function sendCredential(url, credential) {
+    const response = await fetch(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...csrfHeaders() },
+        body: JSON.stringify({ credential }),
+    });
+    const answer = await response.json().catch(() => ({}));
+    if (!response.ok || !answer.redirect) {
+        throw new Error(answer.error || `Could not finish the sign-in (HTTP ${response.status}).`);
+    }
+
+    return answer.redirect;
+}
+
+// The session keeps one nonce and Google one setup per page, so two buttons must not prepare at the same time.
+let googleSetup = Promise.resolve();
+
+/**
+ * Let Google draw its button into `element`. Returns a function that gives the button up.
+ * One button works at a time: the one drawn last.
+ * button: Google's own button options, such as theme, size, shape, and width.
+ * onError: the button could not be drawn or the sign-in failed. The button can then be used again.
+ */
+export function renderGoogleButton(config, element, { context = 'login', redirect, button = {}, onError = console.error } = {}) {
+    let active = true;
+
+    async function draw() {
+        if (!active) return;
+        const provider = findProvider(config, 'google');
+        await preload(config, 'google');
+        if (!active) return;
+        const nonce = await fetchNonce(provider, redirect);
+        if (!active) return;
+
+        const { id } = window.google.accounts;
+        id.initialize({
+            client_id: provider.client_id,
+            nonce,
+            callback: async ({ credential }) => {
+                if (!active) return;
+                try {
+                    window.location.assign(await sendCredential(context === 'connect' ? provider.connect_url : provider.callback_url, credential));
+                } catch (error) {
+                    if (!active) return;
+                    onError(error);
+                    // The server used the nonce up.
+                    prepare();
+                }
+            },
+        });
+        element.replaceChildren();
+        id.renderButton(element, {
+            theme: 'outline',
+            size: 'large',
+            text: { register: 'signup_with', connect: 'continue_with' }[context] ?? 'signin_with',
+            ...(document.documentElement.lang ? { locale: document.documentElement.lang } : {}),
+            ...button,
+        });
+    }
+
+    function prepare() {
+        googleSetup = googleSetup.then(draw).catch(error => {
+            if (active) onError(error);
+        });
+    }
+
+    prepare();
+
+    return () => {
+        active = false;
+    };
 }

@@ -365,8 +365,9 @@
 - FR-087: The Developer MUST be able to replace each default screen.
 - FR-088: A Provider that is not an Enabled Provider MUST NOT have a button.
 - FR-089: The Developer MUST be able to change the button order.
-- FR-090: The package MUST provide browser functions that start Kakao, Naver, and GitHub sign-in without package markup.
-- FR-091: The package MUST provide a React button for Kakao, Naver, and GitHub.
+- FR-090: The package MUST provide browser functions that start Kakao, Naver, and GitHub sign-in and draw the Google button without package markup.
+- FR-091: The package MUST provide a React button for Kakao, Naver, Google, and GitHub.
+- FR-097: The React Google button MUST NOT be shown inside another app, where Google does not support sign-in.
 - FR-092: The package MUST provide the Consent Data to the Application.
 - FR-093: The Consent Data MUST NOT contain the profile or the tokens.
 
@@ -436,7 +437,7 @@
 - AC-027: ERR-011: a notification with an invalid signature is rejected and changes nothing.
 - AC-028: FR-079, FR-080, FR-081, FR-082, FR-083: every message and UI text follows the locale `en` and `ko`, and a replaced translation is shown.
 - AC-029: FR-088, FR-089: SCR-001 shows only Enabled Providers in the configured order.
-- AC-030: FR-090, FR-091: sign-in with Kakao, Naver, and GitHub starts from a page without package markup.
+- AC-030: FR-090, FR-091: sign-in with Kakao, Naver, Google, and GitHub starts from a page without package markup.
 - AC-031: FR-092, FR-093: the Consent Data contains the Terms and the pending state and no profile or token.
 - AC-032: FR-086, FR-087: each default screen renders, and a replaced screen is shown in its place.
 - AC-033: FR-026, FR-027, FR-028, FR-029: an Apple sign-up stores the `sub` as the Provider ID, the unchanged relay email, and the first-time name.
@@ -454,3 +455,4 @@
 - AC-045: ERR-005: submitting SCR-002 without a required Term creates no User and keeps the sign-up pending.
 - AC-046: FR-094, FR-095: with the setting on, a disconnect at Kakao deletes a User without another login method, a disconnect that the Application requested changes nothing, and a forged notification changes nothing.
 - AC-047: FR-096: a notification whose handling failed takes effect when it arrives again.
+- AC-048: FR-097: the React Google button is absent in the browser of KakaoTalk.

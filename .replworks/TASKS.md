@@ -126,3 +126,9 @@ Sensitive: touches how an authenticated callback is told apart from login/sign-u
 
 - [x] T-075 `delete_user_on_kakao_unlink` for the Kakao `user-unlinked` and `account-purged` notifications, and a second handling of notifications that failed
   - Done: implementation and tests from https://developers.kakao.com/docs/ko/kakaologin/callback (2027-01-01). The live delivery was verified in T-046.
+
+## Google button for React (v1.6.0)
+
+- [x] T-076 `renderGoogleButton()` and `supportsGoogle()` in `resources/js/client.js`, `GoogleLoginButton` in `resources/js/react.js`, and Google in `clientConfig()`
+  - Done: implementation and tests from https://developers.google.com/identity/gsi/web/reference/js-reference (2027-01-01)
+  - Live Google check in the Workbench `/playground` (2027-01-01, One Tap off): the React button signed up through SCR-002 with a real Google account and stored the provider ID and no token
