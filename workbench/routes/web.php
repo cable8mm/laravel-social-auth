@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Session;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Workbench\App\Http\Middleware\ApplyPlaygroundOptions;
+use Workbench\App\Http\Middleware\RecordNotification;
 use Workbench\App\Models\User;
 
 Route::get('/', function () {
@@ -128,6 +129,7 @@ Route::get('/playground', function (Request $request) {
         'user' => $user,
         'config' => SocialAuth::clientConfig(),
         'options' => ApplyPlaygroundOptions::chosen($request),
+        'notifications' => RecordNotification::received(),
         'labels' => [
             'skip_profile' => '회원번호와 토큰만 저장 (store_profile)',
             'return_to_origin' => '실패하면 시작한 화면으로 (failure_returns_to_origin)',

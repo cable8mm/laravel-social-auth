@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\ServiceProvider;
 use Workbench\App\Http\Middleware\ApplyPlaygroundOptions;
+use Workbench\App\Http\Middleware\RecordNotification;
 use Workbench\App\Models\User;
 
 class WorkbenchServiceProvider extends ServiceProvider
@@ -26,6 +27,7 @@ class WorkbenchServiceProvider extends ServiceProvider
     {
         // Before the package registers its routes.
         Config::set('social-auth.account_deletion', true);
+        Config::set('social-auth.routes.webhook_middleware', [RecordNotification::class]);
     }
 
     /**
@@ -34,6 +36,7 @@ class WorkbenchServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Config::set('cache.default', 'array');
+        Config::set('social-auth.delete_user_on_kakao_unlink', true);
         Config::set('social-auth.user_model', User::class);
         Config::set('auth.providers.users.model', User::class);
 

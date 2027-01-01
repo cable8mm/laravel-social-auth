@@ -82,6 +82,19 @@
                     </form>
                 </div>
             @endguest
+
+            <div class="workbench-divider"></div>
+
+            <h2>받은 웹훅 알림</h2>
+            <p class="workbench-muted">카카오에서 연결을 끊으면 알림이 오고, 카카오로만 로그인하는 사용자는 삭제돼요. 알림이 온 뒤 새로고침해 주세요.</p>
+            @forelse ($notifications as $notification)
+                <p class="mt-3 text-sm" data-testid="notification">
+                    {{ $notification['time'] }} · {{ $notification['path'] }}<br>
+                    {{ implode(', ', $notification['events']) ?: '읽을 수 없는 알림' }} · 응답 {{ $notification['status'] }} · 삭제된 사용자 {{ $notification['deleted'] }}명
+                </p>
+            @empty
+                <p class="workbench-muted">아직 받은 알림이 없어요.</p>
+            @endforelse
         </main>
     </div>
     @vite('resources/js/playground.jsx')

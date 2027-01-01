@@ -92,10 +92,10 @@
 - Returns `kakao_account.is_email_verified` and `kakao_account.is_email_valid`.
 - Accepts an unlink request with a valid access token.
 
-### Kakao Account Status Webhook [UNVERIFIED]
+### Kakao Account Status Webhook
 
 - Sends signed notifications about token revocation and account removal.
-- Delivery to a public HTTPS endpoint has not been observed.
+- Delivers a notification to a public HTTPS endpoint when a person disconnects the Application at Kakao.
 
 ### Naver Login
 
