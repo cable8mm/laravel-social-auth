@@ -44,6 +44,7 @@
   - Remote Revoke on or off.
   - Last login method protection on or off.
   - Account deletion endpoint on or off.
+  - User deletion after a disconnect at Kakao on or off.
   - Google One Tap on or off.
   - Provider-Managed Consent for Naver on or off.
   - Destinations after sign-in, sign-up consent, connect, disconnect, failure, and account deletion.
@@ -252,7 +253,10 @@
 - FR-017: A verified Kakao account status notification MUST be delivered to the Application as `SocialAccountStatusChanged`.
 - FR-018: A Kakao token revocation notification MUST remove the stored tokens of the Social Account.
 - FR-019: A Kakao account removal notification MUST delete the Social Account.
-- FR-020: A Kakao account status notification MUST NOT delete a User or end a session.
+- FR-020: A Kakao account status notification MUST NOT delete a User unless the Application turns the user deletion after a disconnect on. It is off by default.
+- FR-094: When it is on, a verified Kakao notification that a User disconnected the Application or closed the Kakao account MUST delete the User as FR-051 and FR-055 specify. A User with another login method MUST lose only the Kakao Social Account.
+- FR-095: FR-094 MUST NOT apply to a disconnect that the Application itself requested.
+- FR-096: A verified Kakao, Google, or Naver notification whose handling failed MUST be handled when the Provider sends it again.
 
 ### Naver
 
@@ -426,7 +430,7 @@
 - AC-021: FR-070, FR-071, FR-072, FR-075: each failed sign-in delivers one `SocialLoginFailed` with the specified reason, and a failed connect delivers none.
 - AC-022: FR-073, FR-074: the cause of a Provider error contains the error details and no secret value.
 - AC-023: FR-076, FR-077, FR-078, ERR-012: a failure opens the failure destination by default and the Start Page when the return setting is on, never a page on another host.
-- AC-024: FR-010, FR-011, FR-017, FR-018, FR-019, FR-020: verified Google RISC and Kakao notifications deliver `SocialAccountStatusChanged` and change only the specified Social Account data.
+- AC-024: FR-010, FR-011, FR-017, FR-018, FR-019, FR-020: verified Google RISC and Kakao notifications deliver `SocialAccountStatusChanged` and, without the setting of FR-094, change only the specified Social Account data.
 - AC-025: FR-023, FR-024: a verified Naver disconnect callback deletes only the Naver Social Account.
 - AC-026: FR-031, FR-032, FR-033: a verified Apple notification delivers `SocialAccountStatusChanged` and deletes only the Apple Social Account for the two specified events.
 - AC-027: ERR-011: a notification with an invalid signature is rejected and changes nothing.
@@ -448,3 +452,5 @@
 - AC-043: FR-084, FR-085: the technical cause is available to the Application, and notification response codes are equal in every locale.
 - AC-044: ERR-004: a Provider server error fails the sign-in with the reason `provider_error`.
 - AC-045: ERR-005: submitting SCR-002 without a required Term creates no User and keeps the sign-up pending.
+- AC-046: FR-094, FR-095: with the setting on, a disconnect at Kakao deletes a User without another login method, a disconnect that the Application requested changes nothing, and a forged notification changes nothing.
+- AC-047: FR-096: a notification whose handling failed takes effect when it arrives again.

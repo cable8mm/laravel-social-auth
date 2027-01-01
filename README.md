@@ -241,7 +241,11 @@ https://your-domain.com/social-auth/kakao/events
 - `account-purged`: 해당 Kakao SNS 연결만 제거
 - 모든 유효 이벤트: `SocialAccountStatusChanged` 이벤트 dispatch
 
-로컬 `users` 삭제나 모든 로그인 세션 종료는 애플리케이션별 정책이 필요하므로 자동으로 수행하지 않습니다. 필요한 경우 이벤트 listener에서 처리하세요. Kakao 계정 상태 변경 웹훅은 `application/secevent+jwt` 요청을 사용하며, 패키지의 웹훅 경로에는 CSRF middleware를 적용하지 않습니다.
+`delete_user_on_kakao_unlink`를 `true`로 설정하면 회원이 카카오에서 연결을 끊거나(`user-unlinked`) 카카오계정을 탈퇴했을 때(`user-unlinked`, `account-purged`) `users` 레코드까지 삭제합니다. 삭제 방식은 [회원 탈퇴](#회원-탈퇴)의 `deleteUser`와 같고, `deleting`에서 `false`를 반환하면 거부됩니다. 비밀번호나 다른 SNS 계정으로 로그인할 수 있는 사용자는 Kakao 연결만 제거합니다. 되돌릴 수 없으므로 기본값은 `false`입니다. 서비스가 직접 요청한 연결 해제(`UNLINK_FROM_SERVICE`)는 이미 처리된 일이므로 무시합니다.
+
+처리 중 오류가 나면 `500`을 반환하고 그 알림을 처리한 것으로 기억하지 않으므로, Kakao가 다시 보낸 알림을 처리합니다.
+
+그 밖의 로컬 `users` 삭제나 모든 로그인 세션 종료는 애플리케이션별 정책이 필요하므로 자동으로 수행하지 않습니다. 필요한 경우 이벤트 listener에서 처리하세요. Kakao 계정 상태 변경 웹훅은 `application/secevent+jwt` 요청을 사용하며, 패키지의 웹훅 경로에는 CSRF middleware를 적용하지 않습니다.
 
 개발 중에는 `localhost`를 Kakao가 호출할 수 없으므로 터널 또는 배포된 공개 HTTPS 주소를 사용하고, Kakao Developers의 웹훅 테스트 도구에서 `계정 상태 변경` 이벤트를 전송해 확인하세요.
 
@@ -680,7 +684,7 @@ SocialAuth::generateNonce();
 - Kakao/Naver: CSRF state + 서버 token/profile 검증
 - 토큰 로그 금지, raw 민감 필드 제거
 - session regenerate, rate limit
-- 웹훅: 검증된 Kakao/Google SET의 `jti`와 Naver 연결 끊기 callback의 `signature`를 30일간 기억해 같은 전달이 다시 오면 무시
+- 웹훅: 검증된 Kakao/Google SET의 `jti`와 Naver 연결 끊기 callback의 `signature`를 30일간 기억해 같은 전달이 다시 오면 무시. 처리에 실패한 전달은 기억하지 않음
 - Naver 연결 끊기 callback: `timestamp`(Unix 초)가 서버 시각과 5분 넘게 차이 나면 거부. Naver는 callback을 한 번만 보내고 재시도하지 않으므로 서버 시각이 맞아야 합니다
 - 토큰은 암호화되어 저장되며, 연결 해제 시 provider 원격 revoke를 시도한 뒤 로컬 연결을 삭제
 
