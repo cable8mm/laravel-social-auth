@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use Cable8mm\LaravelSocialAuth\Facades\SocialAuth;
+use Cable8mm\LaravelSocialAuth\Models\SocialAccount;
+use Cable8mm\LaravelSocialAuth\Services\SocialLoginManager;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -9,6 +12,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Workbench\App\Http\Middleware\ApplyPlaygroundOptions;
 use Workbench\App\Models\User;
 
 Route::get('/', function () {
@@ -115,3 +119,60 @@ Route::get('/test/social-auth/prepare-consent', function () {
 
     return redirect()->route('social-auth.consent');
 });
+
+// React buttons, application-owned consent screen, and account deletion.
+Route::get('/playground', function (Request $request) {
+    $user = $request->user();
+
+    return view('playground', [
+        'user' => $user,
+        'config' => SocialAuth::clientConfig(),
+        'options' => ApplyPlaygroundOptions::chosen($request),
+        'labels' => [
+            'skip_profile' => '회원번호와 토큰만 저장 (store_profile)',
+            'return_to_origin' => '실패하면 시작한 화면으로 (failure_returns_to_origin)',
+            'own_consent' => '직접 만든 동의 화면 사용 (registration_consent)',
+            'refuse_deletion' => '앱이 탈퇴를 거부 (deleting 이벤트)',
+        ],
+        'accounts' => $user === null ? [] : SocialAccount::query()->where('user_id', $user->getKey())->get()->map(fn (SocialAccount $account): array => [
+            'provider' => $account->provider,
+            'provider_id' => $account->provider_id,
+            'email' => $account->email ?? '없음',
+            'nickname' => $account->nickname ?? '없음',
+            'avatar' => $account->avatar === null ? '없음' : '있음',
+            'raw' => empty($account->raw) ? '없음' : implode(', ', array_keys($account->raw)),
+            'access_token' => $account->access_token === null ? '없음' : '있음 (암호화)',
+            'refresh_token' => $account->refresh_token === null ? '없음' : '있음 (암호화)',
+            'token_expires_at' => $account->token_expires_at === null
+                ? '없음'
+                : $account->token_expires_at->toDateTimeString().($account->token_expires_at->isPast() ? ' (만료됨)' : ''),
+        ])->all(),
+    ]);
+})->name('playground');
+
+Route::post('/playground/options', function (Request $request) {
+    $options = array_intersect(ApplyPlaygroundOptions::OPTIONS, (array) $request->input('options', []));
+
+    return redirect()->route('playground')
+        ->withCookie(cookie(ApplyPlaygroundOptions::COOKIE, implode(',', $options)))
+        ->with('success', '설정을 적용했어요.');
+})->name('playground.options');
+
+Route::get('/playground/consent', function () {
+    $form = SocialAuth::consentForm();
+
+    return $form === null ? redirect()->route('playground') : view('playground-consent', ['form' => $form]);
+});
+
+// Starts like a button does, then returns with a state the server did not issue.
+Route::get('/playground/fail', function () {
+    app(SocialLoginManager::class)->rememberIntendedUrl('/playground');
+
+    return redirect()->route('social-auth.callback', ['provider' => 'kakao', 'state' => 'wrong']);
+})->name('playground.fail');
+
+Route::post('/playground/expire', function (Request $request) {
+    SocialAccount::query()->where('user_id', $request->user()->getKey())->update(['token_expires_at' => now()->subDay()]);
+
+    return redirect()->route('playground')->with('success', '저장된 토큰을 만료된 것으로 바꿨어요.');
+})->middleware('auth')->name('playground.expire');

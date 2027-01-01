@@ -16,6 +16,7 @@
 - `guzzlehttp/guzzle` is pulled transitively through `illuminate/http`'s `Http` facade — not declared directly.
 - Dev-only: `orchestra/testbench` (package test harness), `orchestra/testbench-dusk` + `laravel/dusk` (Workbench browser/E2E harness), `phpunit/phpunit`, `laravel/pint`.
 - Dusk is limited to browser-visible package flows against the local Workbench application. Real provider authentication remains an opt-in live-boundary test and is not part of the default suite.
+- `react` is imported by `resources/js/react.js` only and comes from the host application. The package does not declare it (the Workbench installs `react` and `react-dom` as npm dev dependencies for its `/playground` page), and that file uses `createElement` instead of JSX so the host's bundler needs no extra setup for vendor files.
 - No other dependency may be added without writing down why here first.
 
 ## Package layout
@@ -27,12 +28,12 @@ src/
   Contracts/         ProviderContract, RegistrationConsentContract, NicknameGeneratorContract
   Data/              ProviderUser, ProviderError
   Events/            SocialUserLoggedIn, SocialUserRegistered, SocialAccountConnected, SocialAccountDisconnected,
-                     SocialAccountStatusChanged, SocialLoginFailed
+                     SocialAccountStatusChanged, SocialLoginFailed, SocialUserDeleted
   Exceptions/        SocialAuthException (named factories)
   Facades/           SocialAuth
   Http/Controllers/
     SocialAuth/      SocialLoginController, SocialRegistrationController, SocialLinkController,
-                     SocialWebhookController
+                     SocialWebhookController, SocialUserController
   Models/            SocialAccount
   Providers/         AbstractProvider, GoogleProvider, KakaoProvider, NaverProvider, AppleProvider, GitHubProvider
   Services/          SocialLoginManager, SocialAccountService, RegistrationConsentService, DefaultNicknameGenerator
@@ -46,8 +47,9 @@ routes/web.php
 database/migrations/            (social_accounts — auto-loaded)
 database/migrations/stubs/      (users credentials/consent and name nullable migrations — publish-only, never auto-run)
 resources/js/social-auth.js     (browser integration; imported from vendor by the host app's Vite entry, not published)
+resources/js/client.js, react.js (sign-in without package markup, with .d.ts types; imported from vendor)
 resources/views/                (buttons, button, one-tap, connected-accounts components; consent and naver-callback views)
-tests/Unit/, tests/Feature/, tests/Browser/ (Dusk)
+tests/Unit/, tests/Feature/, tests/Browser/ (Dusk), tests/js/ (Node's built-in test runner)
 workbench/                      (Testbench Workbench app for Dusk and live-provider checks)
 ```
 
@@ -70,6 +72,7 @@ PSR-4 root: `Cable8mm\LaravelSocialAuth\` -> `src/`. Test namespace: `Cable8mm\L
 - `KakaoAccountStatusWebhookVerifier` has documented-schema coverage today, but live signed SET delivery still requires a public HTTPS endpoint and Kakao's webhook test tool — see TASKS.md.
 - `GoogleRiscWebhookVerifier` has documented-schema coverage today, but live signed SET delivery still requires Google Cloud RISC stream registration and a public HTTPS endpoint — see TASKS.md.
 - `AppleServerNotificationVerifier` has documented-schema coverage today, but live signed notification delivery still requires Apple Developer server-to-server notification registration and a public HTTPS endpoint — see TASKS.md.
+- `resources/js/client.js` is tested with `composer test:js` (Node 20.19 or later, no npm packages).
 - Run the suite with `vendor/bin/phpunit` (suites are split `Unit` / `Feature` in `phpunit.xml.dist`).
 
 ## Configuration validation

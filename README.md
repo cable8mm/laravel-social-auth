@@ -465,12 +465,94 @@ One Tap은 로그인된 사용자에게는 렌더링되지 않습니다. Google 
 php artisan config:clear
 ```
 
+### React / Inertia에서 사용
+
+Blade 버튼 없이 카카오, 네이버, GitHub 로그인을 시작할 수 있습니다. Google과 Apple은 provider의 SDK가 버튼을 직접 그리므로 Blade 컴포넌트를 사용하세요.
+
+서버에서 공개 설정을 화면에 전달합니다. secret과 REST API 키는 들어 있지 않습니다.
+
+```php
+return Inertia::render('login', [
+    'socialAuth' => SocialAuth::clientConfig(),
+]);
+```
+
+React 버튼:
+
+```jsx
+import { SocialLoginButton } from "../../vendor/cable8mm/laravel-social-auth/resources/js/react.js";
+
+<SocialLoginButton
+    config={socialAuth}
+    provider="kakao"
+    onError={() => setMessage("로그인을 시작하지 못했어요.")}
+/>;
+```
+
+- `context`: `login`(기본), `register`, `connect`
+- `redirect`: 로그인 후 돌아갈 주소. 기본값은 현재 화면입니다.
+- `className`을 주면 기본 스타일을, `children`을 주면 아이콘과 문구를 대체합니다.
+- 사용하지 않는 provider의 버튼은 그려지지 않습니다.
+
+기본 스타일을 쓰려면 Tailwind CSS source에 JS 폴더를 추가하세요.
+
+```css
+@source '../../vendor/cable8mm/laravel-social-auth/resources/js';
+```
+
+React가 아니거나 버튼을 직접 만들면 함수만 사용합니다.
+
+```js
+import { startLogin } from "../../vendor/cable8mm/laravel-social-auth/resources/js/client.js";
+
+await startLogin(socialAuth, "kakao", { redirect: "/series/1" });
+```
+
+#### 약관 동의 화면 직접 만들기
+
+`config/social-auth.php`의 `redirects.registration_consent`를 애플리케이션의 주소로 바꾸고, 그 화면에 약관 목록을 전달합니다.
+
+```php
+Route::get('/signup/terms', function () {
+    $form = SocialAuth::consentForm(); // 가입 대기 중이 아니면 null
+
+    return $form === null
+        ? redirect('/')
+        : Inertia::render('signup-terms', ['form' => $form]);
+});
+```
+
+`form.terms`의 각 항목은 `key`, `label`, `url`, `required`를 가집니다. 동의한 항목의 `key`를 `1`로 담아 `form.submit_url`에 `POST`하면 가입이 완료됩니다. 프로필과 토큰은 `form`에 들어 있지 않습니다.
+
+#### 실패하면 시작한 화면으로 돌아가기
+
+`redirects.failure_returns_to_origin`을 `true`로 설정하면 로그인이나 가입에 실패했을 때 로그인을 시작한 화면으로 돌아갑니다. 시작한 화면을 모르면 `redirects.failure`로 이동합니다. 두 경우 모두 세션 flash `error`에 안내 문구가 담깁니다.
+
+### 회원 탈퇴
+
+`disconnect`는 마지막 로그인 수단을 해제하지 않습니다. 탈퇴에는 `deleteUser`를 사용하세요.
+
+```php
+SocialAuth::deleteUser($user);
+```
+
+- 연결된 모든 SNS 계정과 `users` 레코드를 삭제하고, 지금 로그인한 사용자라면 로그아웃합니다.
+- 그다음 provider에 연결 끊기를 시도합니다. 실패해도 탈퇴는 완료되며, 결과는 반환값과 `SocialUserDeleted` 이벤트의 `remoteRevoked`에서 확인할 수 있습니다.
+- 애플리케이션 데이터는 foreign key의 cascade나 User 모델의 `deleting` 이벤트로 삭제하세요. `deleting`에서 `false`를 반환하면 탈퇴가 거부되고 아무것도 바뀌지 않습니다.
+
+`account_deletion`을 `true`로 설정하면 로그인한 사용자가 직접 탈퇴하는 `DELETE /social-auth/account`(`social-auth.account.destroy`)가 등록됩니다. 되돌릴 수 없으므로 기본값은 `false`입니다. 이 주소는 비밀번호를 다시 묻지 않습니다. 확인이 필요하면 직접 만든 컨트롤러에서 `deleteUser`를 호출하세요.
+
+### 프로필을 저장하지 않기
+
+`store_profile`을 `false`로 설정하면 provider의 회원번호와 토큰만 저장합니다. 이메일, 이름, 닉네임, 프로필 사진, 원본 응답은 세션에도 데이터베이스에도 남지 않습니다. 이미 저장된 `social_accounts`의 프로필은 그 사용자가 다음에 로그인할 때 지워집니다. `users`에 저장된 값은 바꾸지 않습니다.
+
 ### 이벤트
 
 - `SocialUserRegistered`
 - `SocialUserLoggedIn`
 - `SocialAccountConnected`
 - `SocialAccountDisconnected`
+- `SocialUserDeleted`: `deleteUser`로 탈퇴가 끝난 뒤 dispatch됩니다. `userId`와 provider별 연결 끊기 결과 `remoteRevoked`를 제공합니다.
 - `SocialLoginFailed`: 연결 흐름이 아닌 SNS 로그인/가입 callback이 실패할 때 한 번 dispatch됩니다. `provider`, `reason`, `exception` 속성을 제공합니다.
 
 | `reason`                  | 의미                                                                 |
@@ -628,6 +710,8 @@ composer serve
 ```
 
 브라우저에서 `http://localhost:8000`을 열어 실제 Provider 로그인을 확인할 수 있습니다. Provider 키가 없는 경우 해당 Provider 버튼은 표시되지 않습니다.
+
+`http://localhost:8000/playground`에서는 React 버튼과 `startLogin()`, 직접 만든 동의 화면, 프로필 저장 끄기, 실패 후 복귀, 회원 탈퇴를 시험할 수 있습니다. 로그인한 뒤 `토큰 만료시키기`와 `탈퇴`를 차례로 누르면 토큰을 갱신하고 나서 연결을 끊는지 확인할 수 있습니다. 탈퇴하면 실제 provider 계정과 Workbench 앱의 연결도 끊깁니다.
 
 ### Workbench + Laravel Dusk
 

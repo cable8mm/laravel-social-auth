@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Cable8mm\LaravelSocialAuth\Http\Controllers\SocialAuth\SocialLinkController;
 use Cable8mm\LaravelSocialAuth\Http\Controllers\SocialAuth\SocialLoginController;
 use Cable8mm\LaravelSocialAuth\Http\Controllers\SocialAuth\SocialRegistrationController;
+use Cable8mm\LaravelSocialAuth\Http\Controllers\SocialAuth\SocialUserController;
 use Cable8mm\LaravelSocialAuth\Http\Controllers\SocialAuth\SocialWebhookController;
 use Illuminate\Support\Facades\Route;
 
@@ -31,6 +32,11 @@ Route::prefix($prefix)
 
             Route::delete('{provider}/disconnect', [SocialLinkController::class, 'disconnect'])
                 ->name('social-auth.disconnect');
+
+            if (config('social-auth.account_deletion', false)) {
+                Route::delete('account', [SocialUserController::class, 'destroy'])
+                    ->name('social-auth.account.destroy');
+            }
         });
     });
 

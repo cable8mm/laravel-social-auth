@@ -19,6 +19,7 @@ Google, Kakao, Naver, Apple, GitHub 로그인을 하나의 Laravel 패키지에�
 - 이메일이 제공되지 않으면 로컬 email은 null
 - 이메일이 제공되고 Kakao의 `kakao_account.is_email_verified`와 `kakao_account.is_email_valid`가 모두 true인 경우에만 로컬 이메일 인증 완료로 처리
 - Kakao 닉네임을 자동으로 users.name에 넣지 않음. 로컬 nickname은 패키지 설정의 nickname generator 사용
+- 연결 해제와 회원 탈퇴 시 Kakao 연결 끊기(unlink)를 시도함. access token이 만료됐으면 refresh token으로 먼저 갱신함
 - Kakao 계정 상태 변경 웹훅을 검증하고, 토큰 철회 이벤트에서는 로컬 토큰을 제거하며, 계정 탈퇴 이벤트에서는 SNS 연결만 제거함. 로컬 사용자 삭제와 전체 세션 종료는 애플리케이션 정책으로 남김
 
 ### Naver
@@ -100,6 +101,24 @@ Google, Kakao, Naver, Apple, GitHub 로그인을 하나의 Laravel 패키지에�
 - 마지막 로그인 수단(비밀번호 없음 + SNS 계정 1개)은 해제 거부 가능하도록 설정 가능. 이메일만으로는 로그인할 수 없으므로 이메일 유무와 관계없이 거부함
 - 로컬 연결 해제와 provider의 remote revoke는 구분되는 별개 동작
 
+### 회원 탈퇴
+
+- 사용자와 연결된 모든 SNS 계정을 한 번에 삭제할 수 있어야 함. 마지막 로그인 수단 보호는 탈퇴에 적용하지 않음
+- 로컬 삭제가 끝난 뒤 각 provider의 remote revoke를 시도하며, 실패해도 탈퇴는 완료됨. provider별 결과를 애플리케이션에 전달함
+- 애플리케이션은 탈퇴를 거부할 수 있음. 거부하면 로컬 데이터, 로그인 상태, provider 연결이 모두 그대로 남음
+- 사용자가 직접 호출하는 탈퇴 endpoint는 기본적으로 꺼져 있고, 애플리케이션이 설정으로 켬
+- 애플리케이션이 가진 사용자 데이터의 삭제는 애플리케이션 몫
+
+### 프로필 저장
+
+- provider 프로필(이메일, 이름, 닉네임, 사진, 원본 응답)을 저장하지 않도록 설정할 수 있어야 함. 이 경우 provider ID와 토큰만 저장하고, 프로필은 세션에도 남기지 않음
+- 기본값은 저장
+
+### 실패 후 이동
+
+- 로그인/가입 실패 시 기본적으로 설정된 실패 주소로 이동함. 설정으로 로그인을 시작한 화면으로 돌아가게 할 수 있음
+- 돌아갈 화면은 같은 host의 주소만 허용함
+
 ### 이름과 닉네임
 
 - provider별 이름 매핑은 설정 가능 (Google/Naver/GitHub/Apple은 name 매핑 가능, Kakao는 name 매핑 안 함)
@@ -123,9 +142,12 @@ Google, Kakao, Naver, Apple, GitHub 로그인을 하나의 Laravel 패키지에�
 - provider가 설정되지 않은 경우 해당 버튼 숨김
 - 버튼 순서 설정 가능, 기본 순서: Naver -> Kakao -> Google -> GitHub -> Apple
 - Blade 기본 UI 제공, 애플리케이션에서 view publish 또는 override 가능해야 함
+- 패키지 markup 없이 Kakao, Naver, GitHub 로그인을 시작하는 브라우저 함수와 React 버튼 제공
+- 애플리케이션이 약관 동의 화면을 직접 만들 수 있도록 약관 목록과 가입 대기 상태를 데이터로 제공. 프로필과 토큰은 포함하지 않음
 
 ## Out of scope (이번 버전)
 
 - Google 계정에 대한 remote revoke (access token을 저장하지 않는 credential 플로우이므로 미지원)
+- Google과 Apple의 React 버튼 (provider SDK가 버튼을 직접 그리므로 Blade 컴포넌트를 사용)
 - Socialite 및 Socialite 기반 provider 확장
 - GitHub 측 승인 취소 수신 (`github_app_authorization` 웹훅. 공개 HTTPS endpoint가 필요하며 이번 버전에서는 구현하지 않음)

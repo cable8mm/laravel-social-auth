@@ -97,6 +97,34 @@ class KakaoTokenVerifier
         return $profile;
     }
 
+    /**
+     * Exchange a refresh token for a new access token.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function refresh(string $refreshToken): ?array
+    {
+        $payload = [
+            'grant_type' => 'refresh_token',
+            'client_id' => $this->clientId,
+            'refresh_token' => $refreshToken,
+        ];
+
+        if ($this->clientSecret) {
+            $payload['client_secret'] = $this->clientSecret;
+        }
+
+        $response = Http::asForm()
+            ->timeout(10)
+            ->post(self::TOKEN_URL, $payload);
+
+        if (! $response->successful() || empty($response->json('access_token'))) {
+            return null;
+        }
+
+        return $response->json();
+    }
+
     public function revoke(string $accessToken): bool
     {
         // Kakao unlink takes the user access token as a Bearer header and returns 200 with the user ID on success.

@@ -115,3 +115,9 @@ Sensitive: touches how an authenticated callback is told apart from login/sign-u
 - [x] Remove unused code/config: `Blade::componentNamespace('...\View\Components')` (directory does not exist), `routes.callback/consent/connect/disconnect`, `providers.*.scopes`, reserved `consent.providers.kakao`, the first `if` in `SocialAccountService::canDisconnect` (covered by the second)
 - [x] Small fixes (`loginUser`'s remember=true stays: SNS logins are expected to stay signed in, decided 2026-10-22): `(int)` user-key casts in `SocialAccountService::ensureNotLinkedToOtherUser` break UUID/ULID users; `disconnect` of an unlinked provider throws `providerNotFound`; `updateTokens` skips profile refresh when `store_tokens=false`; Workbench comment says "OAuth App" for GitHub
 - [x] Tests: annotate the source of the Naver profile/agreement/token-delete fakes (MOCK_RULES); drop overlap between the two last-login-method tests and between `test_nonce_and_state_generation` and the route tests
+
+## Application-owned UI and account deletion (v1.4.0)
+
+- [x] Kakao token refresh before unlink, `deleteUser()` with the opt-in route, `store_profile`, `redirects.failure_returns_to_origin`, `consentForm()`, `clientConfig()`, `resources/js/client.js`, and `resources/js/react.js`
+  - Done: implementation, tests, and a live check that `startLogin()` opens Kakao's sign-in page without package markup (2027-01-01)
+  - Live Kakao check in the Workbench `/playground` (2027-01-01): sign-up through the application-owned consent screen with `store_profile=false` stored only the provider ID and tokens; after the stored token was marked as expired, `deleteUser()` refreshed it and Kakao confirmed the unlink

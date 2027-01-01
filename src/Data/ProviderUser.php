@@ -47,6 +47,21 @@ final class ProviderUser
     }
 
     /**
+     * Keep only what identifies the account and its tokens, for applications that do not store profiles.
+     */
+    public function withoutProfile(): self
+    {
+        return new self(
+            provider: $this->provider,
+            providerId: $this->providerId,
+            accessToken: $this->accessToken,
+            refreshToken: $this->refreshToken,
+            tokenExpiresAt: $this->tokenExpiresAt,
+            consents: $this->consents,
+        );
+    }
+
+    /**
      * @param  array<string, string>  $consents
      */
     public function withConsents(array $consents): self

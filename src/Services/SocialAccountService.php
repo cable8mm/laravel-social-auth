@@ -76,6 +76,11 @@ class SocialAccountService
             'raw' => $providerUser->raw,
         ];
 
+        // A profile stored before the application turned this off is removed at the next login.
+        if (! config('social-auth.store_profile', true)) {
+            $attributes = ['email' => null, 'name' => null, 'nickname' => null, 'avatar' => null, 'raw' => null];
+        }
+
         // The profile is refreshed on every login; tokens only when the application stores them.
         if (config('social-auth.store_tokens', true)) {
             $attributes['access_token'] = $providerUser->accessToken;
