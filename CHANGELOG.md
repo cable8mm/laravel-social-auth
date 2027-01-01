@@ -1,5 +1,13 @@
 # Release Notes
 
+## v1.4.1 - 2027-01-01
+
+### What's Changed
+
+* fix: let a sign-up without an email work without email_verified_at by [@replworks-bot](https://github.com/replworks-bot) in https://github.com/cable8mm/laravel-social-auth/pull/53
+
+**Full Changelog**: https://github.com/cable8mm/laravel-social-auth/compare/v1.4.0...v1.4.1
+
 ## v1.4.0 - 2027-01-01
 
 ### What's Changed
