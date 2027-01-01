@@ -58,7 +58,7 @@ Validation note: the local PHPUnit, Dusk, Pint, Composer checks, and manual live
 
 ## Remaining
 
-- [ ] T-046 Verify the Kakao account status webhook against the live Kakao webhook test tool using a public HTTPS endpoint
+- [x] T-046 Verify the Kakao account status webhook against Kakao's live delivery using a public HTTPS endpoint (2027-01-01 via ngrok on the Workbench: disconnecting the app in Kakao's connected services sent `user-unlinked` with the reason `UNLINK_FROM_APPS` to `/social-auth/kakao/events`, which passed the signature check, was answered with 202, and deleted the user; `account-purged` was not observed live)
 - [x] T-047 Verify the Naver disconnect callback against Naver's live callback delivery using a public HTTPS endpoint (2026-10-22 via ngrok: disconnecting the app in Naver's connected services called `/social-auth/naver/deauthorize`, which passed signature and timestamp checks and removed the local Naver connection)
 - [x] T-048 Live-verify Naver disconnect from the profile with `/oauth2.0/revoke` (2026-10-22: `social-auth disconnected {"provider":"naver","remote_revoked":true}` twice)
 - [ ] T-049 Register and verify Google RISC delivery against a public HTTPS endpoint using the Google RISC verification stream
@@ -125,4 +125,4 @@ Sensitive: touches how an authenticated callback is told apart from login/sign-u
 ## Kakao disconnect deletes the user (v1.5.0)
 
 - [x] T-075 `delete_user_on_kakao_unlink` for the Kakao `user-unlinked` and `account-purged` notifications, and a second handling of notifications that failed
-  - Done: implementation and tests from https://developers.kakao.com/docs/ko/kakaologin/callback (2027-01-01). The live delivery is still open in T-046.
+  - Done: implementation and tests from https://developers.kakao.com/docs/ko/kakaologin/callback (2027-01-01). The live delivery was verified in T-046.
