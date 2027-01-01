@@ -1,5 +1,13 @@
 # Release Notes
 
+## v1.5.0 - 2027-01-01
+
+### What's Changed
+
+* feat: delete the user after a disconnect at kakao by [@replworks-bot](https://github.com/replworks-bot) in https://github.com/cable8mm/laravel-social-auth/pull/54
+
+**Full Changelog**: https://github.com/cable8mm/laravel-social-auth/compare/v1.4.1...v1.5.0
+
 ## v1.4.1 - 2027-01-01
 
 ### What's Changed
