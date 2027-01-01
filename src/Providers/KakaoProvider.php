@@ -87,6 +87,22 @@ class KakaoProvider extends AbstractProvider
             $this->config['redirect'] ?? null,
         );
 
+        // Unlink needs a valid access token, and Kakao access tokens expire within hours.
+        $expiresAt = $account->token_expires_at;
+        if ($expiresAt !== null && $expiresAt->lte(now()->addMinute())) {
+            if (empty($account->refresh_token)) {
+                return false;
+            }
+
+            $tokens = $verifier->refresh($account->refresh_token);
+            if ($tokens === null) {
+                return false;
+            }
+
+            // Not persisted: the local account is deleted together with the revoke.
+            $accessToken = (string) $tokens['access_token'];
+        }
+
         return $verifier->revoke($accessToken);
     }
 

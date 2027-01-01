@@ -41,6 +41,8 @@
 
             <div class="workbench-divider"><span>개발자 테스트</span></div>
 
+            <p class="workbench-muted"><a class="workbench-link" href="{{ route('playground') }}">React 로그인과 탈퇴 시험</a></p>
+
             @guest
                 <div class="workbench-home-links">
                     <a class="workbench-link" href="{{ route('register') }}">회원가입 화면 열기</a>

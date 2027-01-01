@@ -63,3 +63,6 @@ jobs:
 
       - name: Execute tests
         run: composer test
+
+      - name: Execute browser script tests
+        run: composer test:js

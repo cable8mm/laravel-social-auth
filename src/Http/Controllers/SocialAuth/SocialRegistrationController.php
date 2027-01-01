@@ -20,10 +20,24 @@ class SocialRegistrationController extends Controller
         private readonly RegistrationConsentContract $consent,
     ) {}
 
-    public function create(): View|RedirectResponse
+    public function create(Request $request): View|RedirectResponse|JsonResponse
     {
-        if (! $this->manager->hasPendingRegistration()) {
-            return redirect()->to(config('social-auth.redirects.failure', '/login'));
+        $form = $this->manager->consentForm();
+
+        if ($request->expectsJson()) {
+            return $form === null
+                ? response()->json(['error' => __('social-auth::messages.invalid_state')], 404)
+                : response()->json($form);
+        }
+
+        if ($form === null) {
+            return redirect()->to($this->manager->failureUrl());
+        }
+
+        // An application with its own consent screen may not have the layout the default view extends.
+        $consentUrl = config('social-auth.redirects.registration_consent', '/social-auth/consent');
+        if (trim((string) parse_url($consentUrl, PHP_URL_PATH), '/') !== trim($request->path(), '/')) {
+            return redirect()->to($consentUrl);
         }
 
         return view('social-auth::consent', [
@@ -64,7 +78,7 @@ class SocialRegistrationController extends Controller
             // Any failure that cleared it cannot be retried there.
             return ($this->manager->hasPendingRegistration()
                 ? redirect()->back()
-                : redirect()->to(config('social-auth.redirects.failure', '/login')))
+                : redirect()->to($this->manager->failureUrl()))
                 ->with('error', $e->getMessage());
         }
     }

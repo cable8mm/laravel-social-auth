@@ -90,7 +90,7 @@ class SocialLoginController extends Controller
             return redirect()
                 ->to($connecting
                     ? config('social-auth.redirects.connect_success', '/profile')
-                    : config('social-auth.redirects.failure', '/login'))
+                    : $this->manager->failureUrl())
                 ->with('error', $e->getMessage());
         }
     }

@@ -134,6 +134,9 @@ return [
         'connect_success' => env('SOCIAL_AUTH_CONNECT_REDIRECT', '/profile'),
         'disconnect_success' => env('SOCIAL_AUTH_DISCONNECT_REDIRECT', '/profile'),
         'failure' => env('SOCIAL_AUTH_FAILURE_REDIRECT', '/login'),
+        // true: a failed login or sign-up returns to the page it started from; 'failure' is the fallback.
+        'failure_returns_to_origin' => false,
+        'account_deleted' => '/',
     ],
 
     /*
@@ -217,6 +220,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Profile Storage
+    |--------------------------------------------------------------------------
+    |
+    | When false, only the provider and the provider's user ID are kept, with
+    | the tokens if store_tokens is on. Email, name, nickname, avatar, and the
+    | raw response never reach the session or the database.
+    |
+    */
+    'store_profile' => true,
+
+    /*
+    |--------------------------------------------------------------------------
     | Remote Revoke
     |--------------------------------------------------------------------------
     |
@@ -235,6 +250,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Account Deletion
+    |--------------------------------------------------------------------------
+    |
+    | When true, DELETE /social-auth/account lets signed-in users delete their
+    | own user record. Off by default because it cannot be undone.
+    | SocialAuth::deleteUser($user) works either way.
+    |
+    */
+    'account_deletion' => false,
+
+    /*
+    |--------------------------------------------------------------------------
     | Session Keys
     |--------------------------------------------------------------------------
     */
@@ -243,6 +270,7 @@ return [
         'nonce' => 'social_auth.nonce',
         'state' => 'social_auth.state',
         'intended' => 'social_auth.intended',
+        'origin' => 'social_auth.origin',
         'connect_intent' => 'social_auth.connect_intent',
     ],
 

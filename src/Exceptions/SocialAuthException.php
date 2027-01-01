@@ -123,6 +123,11 @@ class SocialAuthException extends Exception
         return self::message('cannot_disconnect_last_method');
     }
 
+    public static function accountDeletionRefused(): self
+    {
+        return self::message('account_deletion_refused');
+    }
+
     public static function consentRequired(): self
     {
         return self::message('consent_required');

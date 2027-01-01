@@ -6,11 +6,15 @@ namespace Workbench\App\Providers;
 
 use Cable8mm\LaravelSocialAuth\Events\SocialAccountDisconnected;
 use Cable8mm\LaravelSocialAuth\Events\SocialLoginFailed;
+use Cable8mm\LaravelSocialAuth\Events\SocialUserDeleted;
 use Cable8mm\LaravelSocialAuth\Exceptions\SocialAuthException;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Session;
 use Illuminate\Support\ServiceProvider;
+use Workbench\App\Http\Middleware\ApplyPlaygroundOptions;
 use Workbench\App\Models\User;
 
 class WorkbenchServiceProvider extends ServiceProvider
@@ -20,7 +24,8 @@ class WorkbenchServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Before the package registers its routes.
+        Config::set('social-auth.account_deletion', true);
     }
 
     /**
@@ -31,6 +36,13 @@ class WorkbenchServiceProvider extends ServiceProvider
         Config::set('cache.default', 'array');
         Config::set('social-auth.user_model', User::class);
         Config::set('auth.providers.users.model', User::class);
+
+        Route::pushMiddlewareToGroup('web', ApplyPlaygroundOptions::class);
+
+        Event::listen(function (SocialUserDeleted $event): void {
+            Log::info('social-auth user deleted', ['remote_revoked' => $event->remoteRevoked]);
+            Session::flash('deletion', $event->remoteRevoked);
+        });
 
         // Record redacted provider error details for live-boundary verification.
         Event::listen(function (SocialAccountDisconnected $event): void {

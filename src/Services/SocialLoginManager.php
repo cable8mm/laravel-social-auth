@@ -10,6 +10,7 @@ use Cable8mm\LaravelSocialAuth\Contracts\RegistrationConsentContract;
 use Cable8mm\LaravelSocialAuth\Data\ProviderUser;
 use Cable8mm\LaravelSocialAuth\Events\SocialAccountConnected;
 use Cable8mm\LaravelSocialAuth\Events\SocialAccountDisconnected;
+use Cable8mm\LaravelSocialAuth\Events\SocialUserDeleted;
 use Cable8mm\LaravelSocialAuth\Events\SocialUserLoggedIn;
 use Cable8mm\LaravelSocialAuth\Events\SocialUserRegistered;
 use Cable8mm\LaravelSocialAuth\Exceptions\SocialAuthException;
@@ -19,12 +20,15 @@ use Cable8mm\LaravelSocialAuth\Providers\GitHubProvider;
 use Cable8mm\LaravelSocialAuth\Providers\GoogleProvider;
 use Cable8mm\LaravelSocialAuth\Providers\KakaoProvider;
 use Cable8mm\LaravelSocialAuth\Providers\NaverProvider;
+use Cable8mm\LaravelSocialAuth\Support\ProviderLabel;
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 
@@ -104,7 +108,7 @@ class SocialLoginManager
             throw SocialAuthException::providerNotEnabled($providerName);
         }
 
-        $providerUser = $provider->verify($payload);
+        $providerUser = $this->verify($provider, $payload);
 
         // Existing linked account → login
         $existingAccount = $this->accountService->findByProvider(
@@ -183,34 +187,19 @@ class SocialLoginManager
      */
     public function rememberIntendedUrl(?string $url): void
     {
+        // Kept apart from the intended URL: that one may be a page only signed-in users can open.
+        $origin = $this->localUrl($url);
+        if ($origin !== null) {
+            Session::put($this->originKey(), $origin);
+        }
+
         $middlewareUrl = Session::get('url.intended');
         if (is_string($middlewareUrl) && $middlewareUrl !== '') {
             $url = $middlewareUrl;
         }
 
-        if (! is_string($url) || $url === '') {
-            return;
-        }
-
-        $parsed = parse_url($url);
-        if (isset($parsed['host'])) {
-            if ($parsed['host'] !== request()->getHost()) {
-                return;
-            }
-
-            $url = ($parsed['path'] ?? '/')
-                .(isset($parsed['query']) ? '?'.$parsed['query'] : '')
-                .(isset($parsed['fragment']) ? '#'.$parsed['fragment'] : '');
-        }
-
-        if (! str_starts_with($url, '/') || str_starts_with($url, '//')) {
-            return;
-        }
-
-        // Pages rendered on the consent screen (e.g. the layout's One Tap)
-        // must not replace the page the sign-up started from.
-        $consentPath = parse_url(config('social-auth.redirects.registration_consent', '/social-auth/consent'), PHP_URL_PATH);
-        if (rtrim((string) parse_url($url, PHP_URL_PATH), '/') === rtrim((string) $consentPath, '/')) {
+        $url = $this->localUrl($url);
+        if ($url === null) {
             return;
         }
 
@@ -221,10 +210,69 @@ class SocialLoginManager
     }
 
     /**
+     * Where a failed login or sign-up goes: the page it started from when the application asks for that.
+     */
+    public function failureUrl(): string
+    {
+        $failure = config('social-auth.redirects.failure', '/login');
+        $origin = Session::pull($this->originKey());
+
+        return config('social-auth.redirects.failure_returns_to_origin', false) && is_string($origin)
+            ? $origin
+            : $failure;
+    }
+
+    /**
+     * Reduce a URL to a path on this host, or null when it is not one.
+     */
+    private function localUrl(?string $url): ?string
+    {
+        // Browsers read a backslash as a slash and drop control characters, so "/\\host" would leave the site.
+        if (! is_string($url) || $url === '' || preg_match('/[\x00-\x1F\\\\]/', $url) === 1) {
+            return null;
+        }
+
+        $parsed = parse_url($url);
+        if ($parsed === false) {
+            return null;
+        }
+
+        if (isset($parsed['host'])) {
+            if ($parsed['host'] !== request()->getHost()) {
+                return null;
+            }
+
+            $url = ($parsed['path'] ?? '/')
+                .(isset($parsed['query']) ? '?'.$parsed['query'] : '')
+                .(isset($parsed['fragment']) ? '#'.$parsed['fragment'] : '');
+        }
+
+        if (! str_starts_with($url, '/') || str_starts_with($url, '//')) {
+            return null;
+        }
+
+        // Pages rendered on the consent screen (e.g. the layout's One Tap)
+        // must not replace the page the sign-up started from.
+        $consentPath = parse_url(config('social-auth.redirects.registration_consent', '/social-auth/consent'), PHP_URL_PATH);
+        if (rtrim((string) parse_url($url, PHP_URL_PATH), '/') === rtrim((string) $consentPath, '/')) {
+            return null;
+        }
+
+        return $url;
+    }
+
+    private function originKey(): string
+    {
+        return config('social-auth.session.origin', 'social_auth.origin');
+    }
+
+    /**
      * Consume the intended URL after successful login or registration.
      */
     public function consumeIntendedUrl(): string
     {
+        Session::forget($this->originKey());
+
         $url = Session::pull(config('social-auth.session.intended', 'social_auth.intended'))
             ?? Session::pull('url.intended');
 
@@ -246,7 +294,7 @@ class SocialLoginManager
             throw SocialAuthException::providerNotEnabled($providerName);
         }
 
-        $providerUser = $provider->verify($payload);
+        $providerUser = $this->verify($provider, $payload);
 
         // Already connected to this user?
         if ($this->accountService->findForUser($user, $providerName) !== null) {
@@ -277,21 +325,125 @@ class SocialLoginManager
             throw SocialAuthException::cannotDisconnectLastMethod();
         }
 
-        $remoteRevoked = false;
-        $shouldRemoteRevoke = (bool) config('social-auth.remote_revoke', false);
-
-        if ($shouldRemoteRevoke && $account->access_token) {
-            try {
-                $provider = $this->provider($providerName);
-                $remoteRevoked = $provider->revoke($account);
-            } catch (\Throwable) {
-                // Remote revoke failure — continue based on config; default is still delete local
-                $remoteRevoked = false;
-            }
-        }
+        $remoteRevoked = $this->attemptRemoteRevoke($account);
 
         $this->accountService->delete($account);
         event(new SocialAccountDisconnected($account, $user, $remoteRevoked));
+    }
+
+    /**
+     * Delete the user with every connected social account, then unlink those accounts at their providers.
+     *
+     * Unlike disconnect, this also works for the last login method. The application's own data is its
+     * responsibility: use foreign keys or the User model's "deleting" event, which can also return
+     * false to refuse the deletion.
+     *
+     * @return array<string, bool> provider => whether the provider confirmed the revoke
+     */
+    public function deleteUser(Model $user): array
+    {
+        $userId = $user->getKey();
+        $accounts = $this->accountService->listForUser($user);
+        $guard = Auth::guard();
+        $isCurrentUser = $guard instanceof StatefulGuard && $guard->id() !== null && $user->is($guard->user());
+
+        DB::transaction(function () use ($user, $accounts): void {
+            // Not left to the foreign key: a soft-deleted user would keep the accounts and block a new sign-up.
+            foreach ($accounts as $account) {
+                $this->accountService->delete($account);
+            }
+
+            if ($user->delete() !== true) {
+                throw SocialAuthException::accountDeletionRefused();
+            }
+        });
+
+        if ($isCurrentUser) {
+            // SessionGuard::logout() saves a new remember token, which would insert the deleted user again.
+            $guard instanceof SessionGuard ? $guard->logoutCurrentDevice() : $guard->logout();
+            Session::invalidate();
+            Session::regenerateToken();
+        }
+
+        // After the local deletion, so a refused deletion leaves the provider connections as they were.
+        $remoteRevoked = [];
+        foreach ($accounts as $account) {
+            $remoteRevoked[$account->provider] = $this->attemptRemoteRevoke($account);
+        }
+
+        event(new SocialUserDeleted($userId, $remoteRevoked));
+
+        return $remoteRevoked;
+    }
+
+    /**
+     * What an application's own consent screen needs, or null when no registration is pending.
+     *
+     * @return array{provider: string, provider_label: string, terms: list<array{key: string, label: string, url: ?string, required: bool}>, submit_url: string}|null
+     */
+    public function consentForm(): ?array
+    {
+        $pending = $this->getPendingRegistration();
+        if ($pending === null) {
+            return null;
+        }
+
+        $terms = [];
+        foreach ($this->consentService->allTerms() as $key => $term) {
+            $translation = 'social-auth::views.consent.terms.'.$key;
+            $terms[] = [
+                'key' => $key,
+                'label' => $term['label'] ?? (Lang::has($translation) ? __($translation) : $key),
+                'url' => $term['url'] ?? null,
+                'required' => in_array($key, $this->consentService->requiredTerms(), true),
+            ];
+        }
+
+        // Only these fields: the pending registration also holds the profile and the tokens.
+        return [
+            'provider' => $pending['provider'],
+            'provider_label' => ProviderLabel::for($pending['provider']),
+            'terms' => $terms,
+            'submit_url' => route('social-auth.consent.submit', absolute: false),
+        ];
+    }
+
+    /**
+     * Public settings for resources/js/client.js. Google and Apple render their own buttons and are left out.
+     *
+     * @return array{state_url: string, providers: list<array<string, mixed>>}
+     */
+    public function clientConfig(): array
+    {
+        $providers = [];
+
+        foreach ($this->enabledProviders() as $name) {
+            if (! in_array($name, ['kakao', 'naver', 'github'], true)) {
+                continue;
+            }
+
+            $provider = $this->provider($name);
+            $config = $provider->getConfig();
+
+            $providers[] = [
+                'name' => $name,
+                'label' => ProviderLabel::for($name),
+                'button_labels' => [
+                    'login' => __("social-auth::views.buttons.{$name}.login"),
+                    'register' => __("social-auth::views.buttons.{$name}.register"),
+                    'connect' => __("social-auth::views.buttons.{$name}.connect"),
+                ],
+                'client_id' => $config['js_client_id'] ?? $provider->getClientId(),
+                'sdk_url' => $provider->getJsSdkUrl() ?: null,
+                'authorize_url' => $config['authorize_url'] ?? null,
+                'redirect_url' => ($config['redirect'] ?? null) ?: route('social-auth.callback', $name),
+            ];
+        }
+
+        return [
+            'state_url' => route('social-auth.state', absolute: false),
+            'providers' => $providers,
+        ];
     }
 
     public function generateNonce(): string
@@ -335,6 +487,31 @@ class SocialLoginManager
     public function hasPendingRegistration(): bool
     {
         return $this->getPendingRegistration() !== null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function verify(ProviderContract $provider, array $payload): ProviderUser
+    {
+        $providerUser = $provider->verify($payload);
+
+        // Dropped here so the profile never reaches the session or the database.
+        return config('social-auth.store_profile', true) ? $providerUser : $providerUser->withoutProfile();
+    }
+
+    private function attemptRemoteRevoke(SocialAccount $account): bool
+    {
+        if (! config('social-auth.remote_revoke', false) || ! $account->access_token) {
+            return false;
+        }
+
+        try {
+            return $this->provider($account->provider)->revoke($account);
+        } catch (\Throwable) {
+            // The local removal does not depend on the provider.
+            return false;
+        }
     }
 
     private function ensureEmailIsAvailable(ProviderUser $providerUser): void
