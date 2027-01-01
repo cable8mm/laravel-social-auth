@@ -121,3 +121,8 @@ Sensitive: touches how an authenticated callback is told apart from login/sign-u
 - [x] T-074 Kakao token refresh before unlink, `deleteUser()` with the opt-in route, `store_profile`, `redirects.failure_returns_to_origin`, `consentForm()`, `clientConfig()`, `resources/js/client.js`, and `resources/js/react.js`
   - Done: implementation, tests, and a live check that `startLogin()` opens Kakao's sign-in page without package markup (2027-01-01)
   - Live Kakao check in the Workbench `/playground` (2027-01-01): sign-up through the application-owned consent screen with `store_profile=false` stored only the provider ID and tokens; after the stored token was marked as expired, `deleteUser()` refreshed it and Kakao confirmed the unlink
+
+## Kakao disconnect deletes the user (v1.5.0)
+
+- [x] T-075 `delete_user_on_kakao_unlink` for the Kakao `user-unlinked` and `account-purged` notifications, and a second handling of notifications that failed
+  - Done: implementation and tests from https://developers.kakao.com/docs/ko/kakaologin/callback (2027-01-01). The live delivery is still open in T-046.

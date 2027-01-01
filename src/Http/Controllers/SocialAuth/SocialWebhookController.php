@@ -7,10 +7,12 @@ namespace Cable8mm\LaravelSocialAuth\Http\Controllers\SocialAuth;
 use Cable8mm\LaravelSocialAuth\Events\SocialAccountStatusChanged;
 use Cable8mm\LaravelSocialAuth\Exceptions\SocialAuthException;
 use Cable8mm\LaravelSocialAuth\Services\SocialAccountService;
+use Cable8mm\LaravelSocialAuth\Services\SocialLoginManager;
 use Cable8mm\LaravelSocialAuth\Verifiers\AppleServerNotificationVerifier;
 use Cable8mm\LaravelSocialAuth\Verifiers\GoogleRiscWebhookVerifier;
 use Cable8mm\LaravelSocialAuth\Verifiers\KakaoAccountStatusWebhookVerifier;
 use Cable8mm\LaravelSocialAuth\Verifiers\NaverDisconnectCallbackVerifier;
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -22,8 +24,13 @@ class SocialWebhookController extends Controller
     /** How long a verified delivery is remembered so a replay of it is ignored. */
     private const REPLAY_WINDOW_DAYS = 30;
 
+    private const KAKAO_USER_UNLINKED = 'https://schemas.openid.net/secevent/oauth/event-type/user-unlinked';
+
+    private const KAKAO_ACCOUNT_PURGED = 'https://schemas.openid.net/secevent/risc/event-type/account-purged';
+
     public function __construct(
         private readonly SocialAccountService $accountService,
+        private readonly SocialLoginManager $manager,
     ) {}
 
     public function kakaoAccountStatus(Request $request): JsonResponse
@@ -33,45 +40,45 @@ class SocialWebhookController extends Controller
                 (string) config('social-auth.providers.kakao.client_id'),
             ))->verify($request->getContent());
 
-            if (! $this->isFirstDelivery('kakao', $claims['jti'])) {
-                return response()->json(null, 202);
-            }
+            $this->once('kakao', $claims['jti'], function () use ($claims): void {
+                foreach ($claims['events'] as $eventType => $event) {
+                    if (! is_array($event)) {
+                        continue;
+                    }
 
-            foreach ($claims['events'] as $eventType => $event) {
-                if (! is_array($event)) {
-                    continue;
+                    $providerId = $this->providerId($event);
+                    $eventPayload = $this->eventPayload($event);
+
+                    event(new SocialAccountStatusChanged(
+                        provider: 'kakao',
+                        providerId: $providerId,
+                        eventType: (string) $eventType,
+                        eventPayload: $eventPayload,
+                    ));
+
+                    if ($providerId === null) {
+                        continue;
+                    }
+
+                    $account = $this->accountService->findByProvider('kakao', $providerId);
+                    if ($account === null) {
+                        continue;
+                    }
+
+                    if (in_array($eventType, [
+                        'https://schemas.openid.net/secevent/oauth/event-type/tokens-revoked',
+                        'https://schemas.openid.net/secevent/risc/event-type/sessions-revoked',
+                    ], true)) {
+                        $this->accountService->clearTokens($account);
+                    }
+
+                    if ($this->endsKakaoConnection((string) $eventType, $event)) {
+                        $this->manager->endConnection($account);
+                    } elseif ($eventType === self::KAKAO_ACCOUNT_PURGED) {
+                        $this->accountService->delete($account);
+                    }
                 }
-
-                $providerId = $this->providerId($event);
-                $eventPayload = $this->eventPayload($event);
-
-                event(new SocialAccountStatusChanged(
-                    provider: 'kakao',
-                    providerId: $providerId,
-                    eventType: (string) $eventType,
-                    eventPayload: $eventPayload,
-                ));
-
-                if ($providerId === null) {
-                    continue;
-                }
-
-                $account = $this->accountService->findByProvider('kakao', $providerId);
-                if ($account === null) {
-                    continue;
-                }
-
-                if (in_array($eventType, [
-                    'https://schemas.openid.net/secevent/oauth/event-type/tokens-revoked',
-                    'https://schemas.openid.net/secevent/risc/event-type/sessions-revoked',
-                ], true)) {
-                    $this->accountService->clearTokens($account);
-                }
-
-                if ($eventType === 'https://schemas.openid.net/secevent/risc/event-type/account-purged') {
-                    $this->accountService->delete($account);
-                }
-            }
+            });
 
             return response()->json(null, 202);
         } catch (SocialAuthException) {
@@ -89,23 +96,21 @@ class SocialWebhookController extends Controller
                 (string) config('social-auth.providers.google.client_id'),
             ))->verify($request->getContent());
 
-            if (! $this->isFirstDelivery('google', $claims['jti'])) {
-                return response()->json(null, 202);
-            }
+            $this->once('google', $claims['jti'], function () use ($claims): void {
+                foreach ($claims['events'] as $eventType => $event) {
+                    if (! is_array($event)) {
+                        continue;
+                    }
 
-            foreach ($claims['events'] as $eventType => $event) {
-                if (! is_array($event)) {
-                    continue;
+                    $providerId = $this->providerId($event);
+                    event(new SocialAccountStatusChanged(
+                        provider: 'google',
+                        providerId: $providerId,
+                        eventType: (string) $eventType,
+                        eventPayload: $this->eventPayload($event),
+                    ));
                 }
-
-                $providerId = $this->providerId($event);
-                event(new SocialAccountStatusChanged(
-                    provider: 'google',
-                    providerId: $providerId,
-                    eventType: (string) $eventType,
-                    eventPayload: $this->eventPayload($event),
-                ));
-            }
+            });
 
             return response()->json(null, 202);
         } catch (SocialAuthException) {
@@ -163,20 +168,18 @@ class SocialWebhookController extends Controller
             );
 
             // The signature covers the user ID and timestamp, so it identifies one callback.
-            if (! $this->isFirstDelivery('naver', (string) $request->input('signature'))) {
-                return response()->noContent();
-            }
-
-            $account = $this->accountService->findByProvider('naver', $providerId);
-            if ($account !== null) {
-                event(new SocialAccountStatusChanged(
-                    provider: 'naver',
-                    providerId: $providerId,
-                    eventType: 'connection-revoked',
-                    eventPayload: [],
-                ));
-                $this->accountService->delete($account);
-            }
+            $this->once('naver', (string) $request->input('signature'), function () use ($providerId): void {
+                $account = $this->accountService->findByProvider('naver', $providerId);
+                if ($account !== null) {
+                    event(new SocialAccountStatusChanged(
+                        provider: 'naver',
+                        providerId: $providerId,
+                        eventType: 'connection-revoked',
+                        eventPayload: [],
+                    ));
+                    $this->accountService->delete($account);
+                }
+            });
 
             return response()->noContent();
         } catch (SocialAuthException) {
@@ -185,16 +188,40 @@ class SocialWebhookController extends Controller
     }
 
     /**
-     * Records a verified delivery and reports whether it was seen before. Call only after verification,
-     * so unverified requests cannot mark an ID as delivered.
+     * Handles a verified delivery unless it was handled before. Call only after verification, so unverified
+     * requests cannot mark an ID as delivered. A delivery that fails is forgotten, so the provider can send it again.
      */
-    private function isFirstDelivery(string $provider, string $deliveryId): bool
+    private function once(string $provider, string $deliveryId, Closure $handle): void
     {
-        return Cache::add(
-            "social_auth.webhook_delivery.{$provider}.".hash('sha256', $deliveryId),
-            true,
-            now()->addDays(self::REPLAY_WINDOW_DAYS),
-        );
+        $key = "social_auth.webhook_delivery.{$provider}.".hash('sha256', $deliveryId);
+
+        if (! Cache::add($key, true, now()->addDays(self::REPLAY_WINDOW_DAYS))) {
+            return;
+        }
+
+        try {
+            $handle();
+        } catch (\Throwable $e) {
+            Cache::forget($key);
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Kakao reports "user-unlinked" also for a closed Kakao account. Without the setting it is left to the application.
+     *
+     * @param  array<string, mixed>  $event
+     */
+    private function endsKakaoConnection(string $eventType, array $event): bool
+    {
+        if (! config('social-auth.delete_user_on_kakao_unlink', false)) {
+            return false;
+        }
+
+        return $eventType === self::KAKAO_ACCOUNT_PURGED
+            // The application itself asked for this one. It is done here, and a late report must not hit a new sign-up.
+            || ($eventType === self::KAKAO_USER_UNLINKED && ($event['reason'] ?? null) !== 'UNLINK_FROM_SERVICE');
     }
 
     /**

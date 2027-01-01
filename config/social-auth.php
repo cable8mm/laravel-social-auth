@@ -262,6 +262,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Delete the User after a Disconnect at Kakao
+    |--------------------------------------------------------------------------
+    |
+    | When true, a verified Kakao notification that a user disconnected the app
+    | or closed the Kakao account deletes the local user as deleteUser() does.
+    | A user with another login method only loses the Kakao connection.
+    | Needs the account status webhook of Kakao. Off by default because it
+    | cannot be undone.
+    |
+    */
+    'delete_user_on_kakao_unlink' => false,
+
+    /*
+    |--------------------------------------------------------------------------
     | Session Keys
     |--------------------------------------------------------------------------
     */

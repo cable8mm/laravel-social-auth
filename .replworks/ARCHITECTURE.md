@@ -23,7 +23,7 @@
 - Connect: C14 or C15 -> Provider -> C9 or C11 -> C3 -> C4 -> C6 creates the Social Account.
 - Disconnect: C14 -> C11 -> C3 -> C4 attempts the Remote Revoke -> C6 deletes the Social Account.
 - Account deletion: C12 or the Application -> C3 -> C6 deletes every Social Account and C3 deletes the User -> C4 attempts each Remote Revoke.
-- Provider Notification: Provider -> C13 -> C16 verifies -> C13 records the delivery, publishes the event, and changes the Social Account through C6.
+- Provider Notification: Provider -> C13 -> C16 verifies -> C13 records the delivery, publishes the event, and changes the Social Account through C6 or ends the connection through C3.
 
 ## Components
 
@@ -192,10 +192,10 @@
   - Receives Kakao, Google RISC, Apple, and Naver notifications.
   - Ignores a repeated Kakao, Google, or Naver delivery.
   - Publishes `SocialAccountStatusChanged`.
-  - Removes tokens or the Social Account as PRODUCT_SPEC.md specifies.
+  - Removes tokens or the Social Account, or has C3 delete the User, as PRODUCT_SPEC.md specifies.
 - Inputs: Provider Notification.
 - Outputs: a machine-readable response, events.
-- Ownership boundaries: owns Delivery Records. Does not change a User or a session.
+- Ownership boundaries: owns Delivery Records. Does not change a User or a session itself.
 
 ### C14. Default UI
 
@@ -299,6 +299,8 @@
 - C16 verifies -> C13 checks the Delivery Record -> C13 publishes the event -> C13 changes the Social Account through C6.
 - The Delivery Record is the notification identifier for Kakao and Google and the signature for Naver. It is kept for 30 days.
 - A repeated delivery receives the normal success response.
+- A delivery whose handling fails leaves no Delivery Record and receives an error response, so the Provider sends it again.
+- After a disconnect at Kakao C3 removes the tokens and deletes the User through the Account deletion, without a Remote Revoke. A refusal by the Application keeps the User and the Social Account.
 
 ### Apple notification format [UNVERIFIED]
 

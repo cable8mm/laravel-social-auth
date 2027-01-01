@@ -127,7 +127,12 @@ class SocialAccountService
             return true;
         }
 
-        // An email alone cannot log in, so without a password the last social account is the only login method.
+        return $this->hasOtherLoginMethod($user);
+    }
+
+    /** An email alone cannot log in, so without a password the last social account is the only login method. */
+    public function hasOtherLoginMethod(Model $user): bool
+    {
         return ! empty($user->getAttribute('password'))
             || $this->listForUser($user)->count() > 1;
     }

@@ -377,6 +377,30 @@ class SocialLoginManager
     }
 
     /**
+     * Follow a provider that already ended the connection: delete the user who has no other way to sign in,
+     * or else only the social account. An application that refuses the deletion keeps both, without the tokens.
+     */
+    public function endConnection(SocialAccount $account): void
+    {
+        $user = $account->user;
+
+        if ($user === null || $this->accountService->hasOtherLoginMethod($user)) {
+            $this->accountService->delete($account);
+
+            return;
+        }
+
+        // The tokens ended with the connection, so there is nothing left to revoke at the provider.
+        $this->accountService->clearTokens($account);
+
+        try {
+            $this->deleteUser($user);
+        } catch (SocialAuthException) {
+            // Sending the report again would not change the decision of the application.
+        }
+    }
+
+    /**
      * What an application's own consent screen needs, or null when no registration is pending.
      *
      * @return array{provider: string, provider_label: string, terms: list<array{key: string, label: string, url: ?string, required: bool}>, submit_url: string}|null
