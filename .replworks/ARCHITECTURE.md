@@ -1,124 +1,377 @@
-# ARCHITECTURE.md — cable8mm/laravel-social-auth
+# ARCHITECTURE
 
-## EXTERNAL_BOUNDARY (this project)
+## Purpose
 
-```text
-- Google JWKS endpoint (https://www.googleapis.com/oauth2/v3/certs) — public key fetch for credential JWT verification
-- Google RISC endpoint and SET delivery — Cross-Account Protection security event notifications
-- Google Identity Services JS SDK — browser runtime, issues the credential JWT
-- Kakao OAuth token endpoint (https://kauth.kakao.com/oauth/token)
-- Kakao user profile API (https://kapi.kakao.com/v2/user/me)
-- Kakao unlink API (https://kapi.kakao.com/v1/user/unlink)
-- Kakao account status webhook and JWKS (https://kauth.kakao.com/.well-known/jwks.json)
-- Kakao JS SDK — browser runtime, app-switch vs web fallback behavior
-- Naver profile API (https://openapi.naver.com/v1/nid/me)
-- Naver Login Plus agreement API (https://openapi.naver.com/v1/nid/agreement)
-- Naver token revocation (https://nid.naver.com/oauth2.0/revoke)
-- Naver disconnect callback (encrypted user ID + HMAC-SHA256)
-- Naver JS SDK — browser runtime, app-switch vs web fallback behavior
-- Apple authorization/token/revoke endpoints (https://appleid.apple.com)
-- Apple Sign in with Apple Server-to-Server Notification endpoint and JWS delivery
-- Apple JWKS endpoint (https://appleid.apple.com/auth/keys)
-- Sign in with Apple JS SDK — browser runtime and Apple Account authentication
-- GitHub App user-authorization endpoints: authorize, code exchange, and token refresh (https://github.com/login/oauth/authorize, https://github.com/login/oauth/access_token)
-- GitHub REST API user, emails, and grant-delete endpoints (https://api.github.com/user, /user/emails, /applications/{client_id}/grant)
-```
+- Define the components of the package, their responsibilities, the data that flows between them, and the rules that always hold.
+- Terms defined in PRODUCT_SPEC.md have the same meaning here.
 
-Any code calling these directly requires a live observation before a corresponding mock may be written (see AGENTS.md MOCK_RULES). Browser-side SDK behavior (app-switch detection, popup vs redirect) is implemented in Blade/JS and cannot be unit tested — it is out of scope for PHPUnit and would need manual/E2E browser verification instead.
+## Core Concepts
+
+- Provider Identity (`ProviderUser`): the normalized result of a verified Provider Response: Provider, Provider ID, email, email verification state, name, nickname, picture, tokens, token expiry, original response without secrets, and Provider-Managed Consent values.
+- Pending Registration: a Provider Identity kept in the session between authentication and completed sign-up.
+- State: a one-time random value issued to the session and returned by Kakao, Naver, GitHub, and Apple.
+- Nonce: a one-time random value issued to the session and returned inside the signed credential of Google and Apple.
+- Connect Intent: a session record of one Provider and one State value that marks an authentication as a connect.
+- Intended Page and Start Page: two separate session values. The Intended Page can require sign-in, so the Start Page is kept apart from it.
+- Provider Error Details (`ProviderError`): the redacted error information of a failed Provider call.
+- Delivery Record: the remembered identifier of a verified Provider Notification.
+
+## System Flow
+
+- Sign-in: C14 or C15 starts authentication -> C9 issues State or Nonce -> Provider -> C9 -> C3 -> C4 -> C5 verifies -> C3 finds the Social Account through C6 -> the User is signed in.
+- Sign-up: the same path without a Social Account -> C3 stores the Pending Registration -> C10 -> C7 validates Consent -> C3 creates the User and the Social Account -> the User is signed in.
+- Connect: C14 or C15 -> Provider -> C9 or C11 -> C3 -> C4 -> C6 creates the Social Account.
+- Disconnect: C14 -> C11 -> C3 -> C4 attempts the Remote Revoke -> C6 deletes the Social Account.
+- Account deletion: C12 or the Application -> C3 -> C6 deletes every Social Account and C3 deletes the User -> C4 attempts each Remote Revoke.
+- Provider Notification: Provider -> C13 -> C16 verifies -> C13 records the delivery, publishes the event, and changes the Social Account through C6.
 
 ## Components
 
-- `SocialAuthServiceProvider` — registers the singletons (`SocialAccountService`, `RegistrationConsentContract`, `NicknameGeneratorContract`, `SocialLoginManager`) and `social-auth:install`; at boot loads translations, then validates the config (`validateConfiguration()`: rejects `store_tokens=false` with `remote_revoke=true`), loads routes/views/migrations, registers the anonymous Blade components under `social-auth`, and publishes config, views, translations, and migrations.
-- `InstallCommand` — publishes the package config and the nullable user-column migrations (`social-auth-user-columns`); it does not run application migrations.
-- `resources/js/social-auth.js` — browser-side provider SDK orchestration, imported by the host application's existing Vite entry.
-- `resources/js/client.js` — starts a Kakao, Naver, or GitHub sign-in from `SocialLoginManager::clientConfig()`: loads the SDK, fetches the state, and opens the provider. `resources/js/react.js` is a button on top of it.
-- `SocialLoginManager` (`Services\`, also behind the `SocialAuth` facade) — orchestration: builds one provider per config entry, handles the callback, registration, connect, and disconnect flows, issues the nonce (`generateNonce()`) and OAuth state (`generateState()`) into the session, keeps the pending registration in the session, remembers and consumes the intended URL, and creates the user (name mapping, nickname, email-verification policy, consent timestamps).
-- `ProviderContract` — `getName()`, `isEnabled()`, `getClientId()`, `getJsSdkUrl()`, `getConfig()`, `verify(array $payload): ProviderUser`, `revoke(SocialAccount): bool`, `mapProfile(ProviderUser): array`. `revoke` receives the stored account so a provider can use its refresh token and expiry, not just the access token.
-- `AbstractProvider` — config-backed defaults for every provider: enabled flag, client IDs, SDK URL, `mapProfile()` (per-provider `name_mapping` and `nickname_mapping`), `sanitizeRaw()`, and a no-op `revoke()`.
-- `GoogleProvider` / `KakaoProvider` / `NaverProvider` / `AppleProvider` / `GitHubProvider` — `verify()` checks the session nonce (Google, Apple) and/or OAuth state (Kakao, Naver, GitHub, Apple), then delegates to the provider's verifier. `NaverProvider::withProviderConsent()` adds Login Plus agreements when provider-managed consent is enabled.
-- `GoogleCredentialVerifier` — JWT signature (via JWKS), issuer, audience, expiry, subject, nonce.
-- `KakaoTokenVerifier` — authorization code -> token exchange, profile fetch, refresh-token exchange, and unlink revoke (`Authorization: Bearer`).
-- `NaverTokenVerifier` — access token -> profile fetch, resultcode check, optional Login Plus agreement lookup, and token revocation (`POST /oauth2.0/revoke` with `token_type_hint=access_token`; revoking the access token also revokes its refresh token).
-- `AppleTokenVerifier` — authorization code exchange, client-secret JWT generation, identity-token verification, and revoke.
-- `GitHubTokenVerifier` — authorization code -> token exchange (GitHub returns OAuth errors with HTTP 200, so an `error` body is treated as a failure), user and email-list fetch, refresh-token exchange, and grant-delete revoke (HTTP Basic auth with client ID/secret).
-- `ProviderUser` (`Data\`) — normalized, already-sanitized DTO returned by every provider. Its `toArray()` is the pending registration kept in the session between callback and consent completion; no `User` row exists until consent succeeds.
-- `ProviderError` (`Data\`) — redacted provider error details attached to `SocialAuthException`.
-- `SocialAccount` (model) — table from `social-auth.table` (default `social_accounts`); `access_token` and `refresh_token` use Laravel's `encrypted` cast and are hidden with `raw`.
-- `SocialAccountService` (`Services\`) — all `social_accounts` queries and writes; the only place that decides whether tokens are actually persisted (`store_tokens` config); owns the linked-to-another-user check and the last-login-method rule (`canDisconnect()`).
-- `RegistrationConsentContract` / `RegistrationConsentService` — reads required and optional terms from config and validates the terms/privacy/marketing payload.
-- `NicknameGeneratorContract` / `DefaultNicknameGenerator` — resolved in the service provider from config (null for the default `user_` + 8 random characters, a Closure, a `Class@method` string, or a class name).
-- Events — `SocialUserLoggedIn`, `SocialUserRegistered`, `SocialAccountConnected`, `SocialAccountDisconnected` (with `remoteRevoked`), `SocialAccountStatusChanged`, `SocialLoginFailed`, `SocialUserDeleted` (user key and `remoteRevoked` per provider).
-- `lang/{en,ko}/messages.php`, `lang/{en,ko}/providers.php`, `lang/{en,ko}/views.php` — package translations loaded under the `social-auth` namespace (before boot-time config validation, so configuration errors are translated) and publishable with the `social-auth-lang` tag. Every `SocialAuthException` factory builds its message with `__('social-auth::messages.<key>')`; the technical failure reason is stored separately and exposed by `SocialAuthException::reason()`. The Blade views take every user-facing string from `social-auth::views.*` and provider names from `ProviderLabel`.
-- `ProviderLabel` — returns the translated provider name (`social-auth::providers.<key>`), falling back to `ucfirst($provider)` for unknown providers; used as the `:provider` parameter in messages and views.
-- `SocialLoginController` — nonce/state endpoints (both remember the intended URL; the state endpoint also records a connect intent for `context=connect`) and the provider callback (a Naver `GET` renders the fragment hand-off page); thin, delegates to `SocialLoginManager`.
-- `SocialRegistrationController` — consent screen and registration completion; thin, delegates to `SocialLoginManager`.
-- `SocialLinkController` — authenticated `POST /{provider}/connect` and `DELETE /{provider}/disconnect`; thin, delegates to `SocialLoginManager`.
-- `SocialUserController` — authenticated `DELETE /account`, registered only when `account_deletion` is on; thin, delegates to `SocialLoginManager::deleteUser()`.
-- `SocialWebhookController` — Kakao account-status, Google RISC, Apple server-to-server, and Naver disconnect endpoints: verifies each delivery, ignores replays, dispatches `SocialAccountStatusChanged`, and applies the safe default token/connection cleanup.
-- `KakaoAccountStatusWebhookVerifier` — verifies Kakao account-status SET signatures with Kakao's JWKS, issuer, audience, and event structure.
-- `GoogleRiscWebhookVerifier` — verifies Google RISC SET signatures, issuer, audience, and event structure.
-- `NaverDisconnectCallbackVerifier` — verifies the client ID, HMAC signature, and timestamp window, and decrypts Naver's AES-128-CBC user identifier.
-- `AppleServerNotificationVerifier` — verifies Apple signed notification JWS signatures with Apple's JWKS, issuer, audience, and event structure.
-- Blade — anonymous components `x-social-auth::buttons`, `button`, `one-tap`, `connected-accounts`, and the `consent` and `naver-callback` views; styled only with Tailwind CSS utility classes from the host application's build.
+- SocialAuthServiceProvider (C1)
+- InstallCommand (C2)
+- SocialLoginManager (C3)
+- Provider Adapters (C4)
+- Credential Verifiers (C5)
+- SocialAccountService (C6)
+- RegistrationConsentService (C7)
+- DefaultNicknameGenerator (C8)
+- SocialLoginController (C9)
+- SocialRegistrationController (C10)
+- SocialLinkController (C11)
+- SocialUserController (C12)
+- SocialWebhookController (C13)
+- Default UI (C14)
+- Headless Client (C15)
+- Notification Verifiers (C16)
+- Messages and Errors (C17)
 
-## Data model
+## Component Responsibilities
 
-`social_accounts`: id, user_id (FK), provider, provider_id, email, name, nickname, avatar, access_token (encrypted, nullable), refresh_token (encrypted, nullable), token_expires_at, raw (json), timestamps.
-Unique indexes: `(provider, provider_id)`, `(user_id, provider)`.
+### C1. SocialAuthServiceProvider
 
-`users`: name, email, and password must be nullable. The package never edits the application's own users migration — publishable migrations are provided under the `social-auth-user-columns` tag instead. The credentials migration makes email and password nullable and adds nullable timestamp columns `terms_accepted_at`, `privacy_policy_accepted_at`, and `marketing_accepted_at`. The name migration is a separate file so applications that already ran the credentials migration can publish it on its own.
+- Code names: `SocialAuthServiceProvider`
+- Responsibilities:
+  - Registers C3, C6, C7, and C8.
+  - Loads translations, then validates the settings, then loads routes, views, and migrations.
+  - Makes settings, views, translations, and migrations available for publishing.
+- Inputs: settings.
+- Outputs: a ready package, or a translated configuration error.
+- Ownership boundaries: owns the validation of setting combinations. Does not run authentication.
 
-`users.name` gets the provider name mapped by `name_mapping`, or null; a default name is the application's decision. `users.nickname` gets the provider field mapped by `nickname_mapping` (default: Naver's `nickname`; none for Kakao, Google, GitHub, Apple), or the nickname generator when that value is empty.
+### C2. InstallCommand
 
-## Flows
+- Code names: `InstallCommand`
+- Responsibilities:
+  - Publishes the settings and the migrations that make User columns accept an empty value.
+- Inputs: the install command.
+- Outputs: published files.
+- Ownership boundaries: does not run migrations. Does not change the Application's own User migration.
 
-**Login / registration callback** (`SocialLoginController::callback`):
-provider `verify()` -> `ProviderUser`. The browser stores the current same-origin page as the intended destination before provider authentication. If a matching `social_accounts` row exists, log its owner in (`Auth::login` + session regenerate) and consume that destination. Otherwise store the `ProviderUser` array as the pending registration in session and redirect to the consent screen — no `User` row is created yet. Consent completion consumes the same destination after creating and logging in the user. The consent screen's own URL is never stored as the destination: pages rendered on it (for example the layout's guest Google One Tap, which fetches a nonce with the current page as `redirect`) must not replace the page the sign-up started from.
+### C3. SocialLoginManager
 
-If no matching social account exists but the provider reports an email already used by a local user, the manager rejects the callback before storing the pending registration. The controller returns to the configured failure redirect (normally `/login`) with a safe message; it never automatically merges or links the accounts. The authenticated user must explicitly connect the provider from the profile.
+- Code names: `SocialLoginManager`, also available as `SocialAuth`
+- Responsibilities:
+  - Orchestrates sign-in, sign-up, connect, disconnect, and account deletion.
+  - Issues State and Nonce.
+  - Owns the Pending Registration, the Intended Page, and the Start Page.
+  - Reduces the Provider Identity to Provider, Provider ID, tokens, and consents when profile storage is off.
+  - Creates the User: name mapping, nickname, email verification policy, and Consent times.
+  - Provides the Consent Data and the public client settings.
+  - Publishes `SocialUserLoggedIn`, `SocialUserRegistered`, `SocialAccountConnected`, `SocialAccountDisconnected`, and `SocialUserDeleted`.
+- Inputs: Provider Response, Consent, the signed-in User, settings.
+- Outputs: a result with a status and a destination, events, Consent Data, public client settings.
+- Ownership boundaries: the only component that creates or deletes a User and the only component that signs a User in. Does not call a Provider directly and does not query Social Accounts directly.
 
-When a non-connect callback throws `SocialAuthException`, `SocialLoginController` dispatches `SocialLoginFailed` once with the route provider, the exception's `failureReason()`, and the exception, then returns the same JSON 422 or failure redirect as before. Reasons are assigned by the exception factory: `emailAlreadyRegistered` -> `existing_email_unlinked`; `verificationFailed`, `invalidState`, `invalidNonce` -> `invalid_credential`; `providerConsentRequired` -> `consent_rejected`; everything else, including `providerRequestFailed` (provider API 5xx), -> `provider_error`. Connect-flow failures do not dispatch it.
+### C4. Provider Adapters
 
-When a provider HTTP call fails (Kakao token/profile, Naver profile/agreement, Apple code exchange, GitHub token/user/emails), the verifier attaches `ProviderError::fromResponse()` to the exception: HTTP status plus the provider's `error`, error code (`error_code`, `code`, `resultcode`, or `detail.reason`), and description (`error_description`, `msg`, or `message`). Values sent with the request (authorization code, access token, client secret) and `code=`/`token=`-style fragments are replaced with `[redacted]`, and each field is capped at 500 characters. The details are available via `SocialAuthException::providerError()` and never change the exception message. Google credential verification makes no provider token exchange, so it has no provider error body to keep.
+- Code names: `ProviderContract`, `AbstractProvider`, `GoogleProvider`, `KakaoProvider`, `NaverProvider`, `AppleProvider`, `GitHubProvider`
+- Responsibilities:
+  - One adapter per Provider: Google, Kakao, Naver, Apple, GitHub.
+  - Reports whether the Provider is an Enabled Provider and gives its public settings.
+  - Checks State for Kakao, Naver, GitHub, and Apple, and Nonce for Google and Apple.
+  - Converts the verified response into a Provider Identity.
+  - Maps the name and nickname according to the settings of the Provider.
+  - Attempts the Remote Revoke for a stored Social Account.
+  - The Naver adapter adds Provider-Managed Consent values when that setting is on.
+- Inputs: Provider Response, session State and Nonce, Social Account, Provider settings.
+- Outputs: Provider Identity, Remote Revoke result.
+- Ownership boundaries: owns everything that is specific to one Provider. Does not create a User or a Social Account. Receives the whole Social Account for a Remote Revoke, because the refresh token and the expiry are needed.
 
-**Consent completion** (`SocialRegistrationController::store`):
-Validate consent payload -> inside a DB transaction, create the `User` row (email/email_verified_at per policy, password null, and mapped consent fields) and the `SocialAccount` row together -> log the new user in.
+### C5. Credential Verifiers
 
-If the provider account was linked, or the email registered, by another request after the callback (detected up front or as a unique-constraint violation), the pending registration is cleared and the user returns to the failure redirect with `account_already_linked` or `email_already_registered`. Only missing required consent keeps the pending registration and returns to the consent screen.
+- Code names: `GoogleCredentialVerifier`, `KakaoTokenVerifier`, `NaverTokenVerifier`, `AppleTokenVerifier`, `GitHubTokenVerifier`
+- Responsibilities:
+  - Google: verifies signature, issuer, audience, expiry, subject, and Nonce of the credential.
+  - Kakao: exchanges the authorization code, reads the profile, refreshes the token, and unlinks.
+  - Naver: reads the profile, checks its result code, reads the accepted Terms, and revokes the token. The revocation of the access token also revokes the refresh token.
+  - Apple: creates the client secret, exchanges the authorization code, verifies the identity token, and revokes the token.
+  - GitHub: exchanges the authorization code, reads the user and the email list, refreshes the token, and deletes the grant. A successful transport status with an `error` body is a failure.
+  - Attaches Provider Error Details to a failure.
+- Inputs: credential, authorization code, or token.
+- Outputs: verified Provider data, or a failure.
+- Ownership boundaries: the only components that call a Provider for authentication and Remote Revoke. Do not read or write the session or Social Accounts.
 
-Consent term labels default to `social-auth::views.consent.terms.<key>`; a non-null `label` in the term config overrides the translation.
+### C6. SocialAccountService
 
-Consent keys are mapped to user columns by `config/social-auth.php` under `consent.user_fields`. The default mapping is `terms_of_service` -> `terms_accepted_at`, `privacy_policy` -> `privacy_policy_accepted_at`, and `marketing` -> `marketing_accepted_at`. Accepted terms receive the current timestamp; unchecked terms receive `null`. A field can be set to `null` to opt out of persisting that consent value.
+- Code names: `SocialAccountService`, `SocialAccount`
+- Responsibilities:
+  - Finds, creates, updates, and deletes Social Accounts.
+  - Decides whether tokens are stored.
+  - Checks whether a Provider account belongs to another User.
+  - Applies the last login method rule.
+- Inputs: User, Provider Identity, Social Account, settings.
+- Outputs: Social Account, or a refusal.
+- Ownership boundaries: the only component that reads and writes Social Accounts.
 
-Provider-managed consent is opt-in under `consent.providers`. For Naver, the application maps its Naver Login Plus `termCode` values to the local consent keys. When enabled, `NaverTokenVerifier` fetches the agreement list using the access token, and registration proceeds without the local consent screen only when every required local term has a matching provider agreement. Provider agreement timestamps are stored in the configured user consent fields. Missing required agreements or agreement API failures stop registration and return a safe error to the failure redirect.
+### C7. RegistrationConsentService
 
-**Explicit linking** (authenticated user, from the profile's connect buttons):
-Each provider connects the way its sign-in works. Google's credential arrives on the profile page, so the JS posts it to `POST /{provider}/connect` (`SocialLinkController::connect`, `auth` middleware). Kakao, Naver, GitHub, and Apple send the browser back to the callback, so the connect button fetches its state with `context=connect`, and the state endpoint stores a connect intent holding that provider and that exact state value. `SocialLoginController::callback` connects instead of logging in only when the user is authenticated and the callback carries the state of the stored intent for the same provider; it clears the intent afterwards. Any later state fetch replaces the intent along with the state, and nonce fetches never touch it, so another tab or button can neither turn a connect into a login nor a login into a connect: a connect whose state was replaced fails the state check. Either path: verify provider -> reject if the provider account already belongs to another user, or is already linked to this user -> create `SocialAccount` -> fire `SocialAccountConnected`. Connect failures return to `redirects.connect_success` and do not dispatch `SocialLoginFailed`.
+- Code names: `RegistrationConsentContract`, `RegistrationConsentService`
+- Responsibilities:
+  - Gives the required and optional Terms.
+  - Validates that every required Term is accepted.
+- Inputs: Term settings, Consent.
+- Outputs: Terms, validation result.
+- Ownership boundaries: replaceable by the Application. Does not store Consent.
 
-**Unlinking** (`SocialLinkController::disconnect`):
-Reject if `protect_last_login_method` is true and this is the user's only login method (no password and at most one social account; an email alone cannot log in, so it does not count) -> attempt provider-specific remote revoke with the stored `SocialAccount` when it has an access token -> for GitHub and Kakao, if the access token is expired (or expires within 60 seconds) and a refresh token exists, refresh first and revoke with the new access token; the refreshed tokens are not persisted because the row is deleted next -> delete local row regardless of remote revoke outcome -> fire `SocialAccountDisconnected`.
+### C8. DefaultNicknameGenerator
 
-**Account deletion** (`SocialLoginManager::deleteUser`):
-Inside a DB transaction, delete every `social_accounts` row of the user and then the user; a `deleting` listener that returns false rolls everything back -> if it is the signed-in user, end the session without saving a new remember token, which would insert the deleted user again -> attempt the remote revoke of each account -> fire `SocialUserDeleted`. The revoke comes last so that a refused deletion leaves the provider connections as they were.
+- Code names: `NicknameGeneratorContract`, `DefaultNicknameGenerator`
+- Responsibilities:
+  - Creates a nickname from a Provider Identity. The default is `user_` followed by 8 random characters.
+- Inputs: Provider Identity.
+- Outputs: nickname.
+- Ownership boundaries: replaceable by the Application. Called only by C3.
 
-**Application-owned screens**: the state and nonce endpoints also remember the page the sign-in started from, apart from the intended URL, which may need a login. With `redirects.failure_returns_to_origin`, a failed login or sign-up returns there. `consentForm()` (also `GET /consent` as JSON) gives the terms and the submit address, never the profile or the tokens; when `redirects.registration_consent` names another page, the default consent view redirects to it.
+### C9. SocialLoginController
 
-**Profile storage**: with `store_profile=false`, `SocialLoginManager` reduces the verified `ProviderUser` to provider, provider ID, tokens, and consents before anything else sees it, and the next login clears a profile stored earlier in `social_accounts`.
+- Code names: `SocialLoginController`
+- Responsibilities:
+  - Gives a State or a Nonce and passes the current page to C3.
+  - Records the Connect Intent when a State is requested for a connect.
+  - Receives the Provider Response and decides between connect and sign-in.
+  - Renders SCR-004 when Naver returns the browser.
+  - Publishes `SocialLoginFailed`.
+- Inputs: Provider Response, State or Nonce request.
+- Outputs: a redirect or a structured response.
+- Ownership boundaries: owns the Connect Intent. Delegates every other decision to C3.
 
-## Security architecture
+### C10. SocialRegistrationController
 
-- **Return addresses**: a remembered page must be a path on this host. Backslashes and control characters are refused, because browsers read `/\host` as another site.
+- Code names: `SocialRegistrationController`
+- Responsibilities:
+  - Shows SCR-002 or gives the Consent Data.
+  - Opens the Application's own consent page when one is configured.
+  - Receives Consent and asks C3 to complete the sign-up.
+- Inputs: Consent.
+- Outputs: SCR-002, Consent Data, or a redirect.
+- Ownership boundaries: does not create a User.
 
-- **Google**: replay protection via a nonce minted server-side and stored in session before the GIS button renders (`SocialLoginManager::generateNonce()` via `GET /social-auth/nonce`), compared against the JWT's `nonce` claim. A callback whose session holds no nonce is rejected. This is a distinct mechanism from OAuth `state` — Google's credential flow is not a redirect/code exchange.
-- **Google RISC**: verifies signed historical security event tokens with Google's JWKS, issuer, and the configured Google client ID as audience. The package dispatches events; application listeners own session termination and account protection.
-- **Kakao / Naver**: standard OAuth `state` parameter, minted the same way, compared on callback before any token exchange call is made.
-- **Kakao account status webhook**: verifies SET RS256 signature with Kakao JWKS, issuer, audience, and event structure before dispatching or mutating a local social account.
-- **Naver disconnect callback**: verifies the client ID and HMAC-SHA256 signature, then rejects a `timestamp` more than 5 minutes from the server clock (Unix seconds per Naver's login dev guide 4.4.1; Naver sends the callback once and never retries), before decrypting the AES-128-CBC user identifier and removing its local social account.
-- **Webhook replay**: after verification, `SocialWebhookController` remembers each Kakao/Google SET `jti` and each Naver disconnect `signature` in the cache for 30 days; a repeated delivery gets the normal success response and changes nothing.
-- **GitHub**: standard OAuth `state`, minted the same way, compared on callback before any token exchange call is made. The browser is redirected to GitHub's authorize URL (no JS SDK); GitHub redirects back to the callback with `code` and `state` via GET.
-- **Apple**: standard OAuth `state` plus an ID-token `nonce`, both compared on callback before accepting the identity. A callback whose session holds no nonce is rejected before the code exchange.
-- **Apple Server-to-Server Notifications**: verifies the signed `signedPayload` JWS with Apple's JWKS, issuer, audience, and event type. The package dispatches status events and removes only the local Apple connection for `consent-revoked` and `account-deleted`.
-- **Email trust boundary**: Google uses the `email_verified` claim in the JWT. Kakao uses the nested `kakao_account.is_email_verified` and `kakao_account.is_email_valid` flags; local email verification is granted only when both are true. Naver treats email presence in the profile response as sufficient, since Naver does not return unconfirmed emails. GitHub ignores the public profile `email` and uses only the `/user/emails` entry with `primary: true` and `verified: true`; when none exists the email is null.
-- **Token storage vs remote revoke**: the published config enables encrypted token storage and remote revoke by default. `SocialAuthServiceProvider` rejects `store_tokens=false` combined with `remote_revoke=true` at boot if an application changes those policies in its published config.
-- Sensitive tokens are stripped from the `raw` blob before it is passed into `ProviderUser` / persisted (see each provider's `verify()`).
-- GitHub keeps only `id`, `login`, `name`, `avatar_url`, `html_url`, `type`, and `created_at` in `raw`. The full `/user` response carries dozens of API URL templates; together with the tokens it pushes the pending registration past the 4KB browser cookie limit when the application uses the `cookie` session driver, which silently drops the session. A `name_mapping` key for GitHub must therefore be one of these fields.
+### C11. SocialLinkController
+
+- Code names: `SocialLinkController`
+- Responsibilities:
+  - Receives a connect whose credential arrives on the profile page.
+  - Receives a disconnect.
+- Inputs: the signed-in User, Provider, Provider Response.
+- Outputs: a redirect with a message or a structured response.
+- Ownership boundaries: available only to a Member. Delegates to C3.
+
+### C12. SocialUserController
+
+- Code names: `SocialUserController`
+- Responsibilities:
+  - Receives the account deletion request of a Member.
+- Inputs: the signed-in User.
+- Outputs: a redirect with a message or a structured response.
+- Ownership boundaries: exists only when the account deletion endpoint setting is on. Delegates to C3.
+
+### C13. SocialWebhookController
+
+- Code names: `SocialWebhookController`
+- Responsibilities:
+  - Receives Kakao, Google RISC, Apple, and Naver notifications.
+  - Ignores a repeated Kakao, Google, or Naver delivery.
+  - Publishes `SocialAccountStatusChanged`.
+  - Removes tokens or the Social Account as PRODUCT_SPEC.md specifies.
+- Inputs: Provider Notification.
+- Outputs: a machine-readable response, events.
+- Ownership boundaries: owns Delivery Records. Does not change a User or a session.
+
+### C14. Default UI
+
+- Code names: components `buttons`, `button`, `one-tap`, `connected-accounts`; views `consent`, `naver-callback`; browser script `social-auth`
+- Responsibilities:
+  - Renders SCR-001, SCR-002, SCR-003, SCR-004, and SCR-005.
+  - Loads Provider browser code and starts authentication in the browser.
+  - Sends a credential obtained on the page to C9 or, for a connect, to C11.
+- Inputs: Enabled Providers, Terms, Social Accounts, translations.
+- Outputs: screens, authentication requests.
+- Ownership boundaries: replaceable by the Application. Makes no account decision.
+
+### C15. Headless Client
+
+- Code names: browser scripts `client`, `react`
+- Responsibilities:
+  - Starts Kakao, Naver, and GitHub sign-in in the browser from the public client settings of C3.
+  - Provides a button on top of these functions.
+- Inputs: public client settings, Context, destination.
+- Outputs: a Provider authentication request.
+- Ownership boundaries: needs no package markup. Receives no secret value.
+
+### C16. Notification Verifiers
+
+- Code names: `KakaoAccountStatusWebhookVerifier`, `GoogleRiscWebhookVerifier`, `AppleServerNotificationVerifier`, `NaverDisconnectCallbackVerifier`
+- Responsibilities:
+  - Kakao and Google: verify signature, issuer, audience, and event structure.
+  - Apple: verifies signature, issuer, audience, and event type.
+  - Naver: verifies the client ID, the signature, and the time window, then decrypts the user identifier.
+- Inputs: raw Provider Notification.
+- Outputs: verified event data, or a failure.
+- Ownership boundaries: do not change data and do not publish events.
+
+### C17. Messages and Errors
+
+- Code names: `SocialAuthException`, `ProviderError`, `ProviderLabel`, translations
+- Responsibilities:
+  - Gives translated messages and translated Provider names. An unknown Provider name is shown with its first letter in upper case.
+  - Classifies each failure with a `SocialLoginFailed` reason.
+  - Keeps the technical cause and the Provider Error Details apart from the message.
+  - Removes secret values from Provider Error Details.
+- Inputs: failure, Provider, locale.
+- Outputs: message, reason, technical cause, Provider Error Details.
+- Ownership boundaries: the only component that creates user-facing failure messages.
+
+## Responsibility Boundaries
+
+- Package and Application: the package owns Social Accounts, the sign-in flow, and default screens. The Application owns the User record structure, its own User data, session termination, account protection, and default names.
+- C3 and C4: C3 owns rules that apply to every Provider. C4 owns rules of one Provider.
+- C4 and C5: C4 reads the session and maps data. C5 calls the Provider.
+- C9 and C11: a Provider that returns the browser to the Application connects through C9. Google, whose credential arrives on the profile page, connects through C11. Both use the same connect operation of C3.
+- C13 and C16: C16 decides whether a notification is genuine. C13 decides what it changes.
+
+## Data Flow
+
+### Stored data
+
+- Social Account: User, Provider, Provider ID, email, name, nickname, picture, access token, refresh token, token expiry, original response.
+- Provider and Provider ID together are unique. User and Provider together are unique.
+- User: name, email, and password accept an empty value. Consent times are stored on the User.
+- The User name is the mapped Provider name or empty.
+- The User nickname is the mapped Provider nickname or the output of C8.
+
+### Sign-in and sign-up
+
+- C14 or C15 requests a State or a Nonce with the current page. C3 stores that page as the Start Page and the Intended Page.
+- When access control already stored a requested page, that page is the Intended Page.
+- C3 does not store the consent page as the Start Page or the Intended Page, because content rendered on that page also requests a Nonce.
+- C4 returns a Provider Identity. C3 searches the Social Account through C6.
+- Found: C6 updates the profile and tokens, C3 signs the User in, the session identifier is renewed, and the Intended Page is consumed.
+- Not found: C3 checks the email against existing Users, then stores the Pending Registration. No User exists yet.
+- Completed Consent: the User and the Social Account are created in one atomic operation, then the User is signed in and the Intended Page is consumed.
+- Provider-Managed Consent: C3 compares the values from C4 with every required Term and completes the sign-up without SCR-002. The acceptance times of the Provider are stored.
+- With profile storage off, the next sign-in clears a profile that was stored before.
+
+### Apple callback [UNVERIFIED]
+
+- Apple returns the browser with a cross-site form submission that does not carry the session, so the State and Nonce checks cannot succeed.
+- The approach is not decided: a popup that posts to C9, or a callback that does not depend on the session.
+
+### Connect
+
+- For Kakao, Naver, GitHub, and Apple, C9 stores the Connect Intent together with the issued State.
+- C9 connects only when a User is signed in and the Provider Response carries the State of the Connect Intent for the same Provider. C9 clears the Connect Intent afterwards.
+- A later State request replaces the State and the Connect Intent together. A Nonce request changes neither.
+- For Google, C14 sends the credential to C11.
+
+### Disconnect
+
+- C6 applies the last login method rule -> C4 attempts the Remote Revoke when an access token is stored -> C6 deletes the Social Account -> C3 publishes the event with the Remote Revoke result.
+- Kakao and GitHub refresh the access token first when it is expired or expires within 60 seconds. The refreshed tokens are not stored, because the Social Account is deleted next.
+
+### Account deletion
+
+- C3 deletes every Social Account and the User in one atomic operation. A refusal by the Application restores everything.
+- When the deleted User is signed in, C3 ends the session without writing to the deleted User.
+- C3 then attempts each Remote Revoke and publishes the event.
+
+### Provider Notification
+
+- C16 verifies -> C13 checks the Delivery Record -> C13 publishes the event -> C13 changes the Social Account through C6.
+- The Delivery Record is the notification identifier for Kakao and Google and the signature for Naver. It is kept for 30 days.
+- A repeated delivery receives the normal success response.
+
+### Apple notification format [UNVERIFIED]
+
+- C16 expects a signed message in `signedPayload` with an object in `events`. Live notifications have not been observed, and the format can differ.
+
+### External boundaries
+
+- Google: signing keys, browser code, notification delivery.
+- Kakao: token, profile, unlink, signing keys, browser code, notification delivery.
+- Naver: profile, accepted Terms, token revocation, browser code, disconnect callback.
+- Apple: authorization, token, revoke, signing keys, browser code, notification delivery.
+- GitHub: authorization, token, token refresh, user, email list, grant deletion.
+
+## Architectural Rules
+
+- AR-01: A Provider Response MUST be checked against the State or Nonce of the session before a code exchange or a sign-in.
+- AR-02: A session without the expected State or Nonce MUST reject the Provider Response.
+- AR-03: Only C6 MUST read and write Social Accounts.
+- AR-04: Only C3 MUST create or delete a User.
+- AR-05: Only C5 MUST call a Provider for authentication and Remote Revoke.
+- AR-06: A page address MUST be stored only when it is a path on the Application's host. An address with a backslash or a control character MUST be refused.
+- AR-07: Secret values MUST be removed from the original response before it enters a Provider Identity.
+- AR-08: The GitHub original response MUST keep only `id`, `login`, `name`, `avatar_url`, `html_url`, `type`, and `created_at`, and a GitHub name mapping MUST use one of these fields.
+- AR-09: Provider Error Details MUST contain only the transport status, error, error code, and description, each of the last three limited to 500 characters, with secret values replaced by `[redacted]`.
+- AR-10: A Provider Notification MUST be verified before its delivery is recorded, its event is published, or data is changed.
+- AR-11: A Naver disconnect callback MUST be refused when its time differs by more than 5 minutes from the Application's clock.
+- AR-12: Stored tokens MUST be encrypted.
+- AR-13: Remote Revoke MUST NOT be enabled while token storage is off.
+- AR-14: Every user-facing message MUST come from C17 or from the translations of C14.
+- AR-15: C9, C10, C11, and C12 MUST delegate account decisions to C3.
+
+## Failure Boundaries
+
+- Provider call fails: C5 reports a failure with Provider Error Details. No User or Social Account changes.
+- Sign-in or sign-up callback fails: C9 publishes `SocialLoginFailed` once and opens the failure destination or the Start Page.
+- Failure reasons:
+  - Email belongs to an existing User -> `existing_email_unlinked`.
+  - Verification, State, or Nonce fails -> `invalid_credential`.
+  - Provider-Managed Consent is incomplete or unavailable -> `consent_rejected`.
+  - Every other failure -> `provider_error`.
+- Connect fails: C9 or C11 opens the connect destination with a message. `SocialLoginFailed` is not published.
+- A connect whose State was replaced: the State check fails. It does not become a sign-in.
+- Required Consent is missing: the Pending Registration remains and the consent page is opened again.
+- The Provider account or the email was registered by another request during sign-up: the Pending Registration is cleared and the failure destination is opened with the matching message.
+- Remote Revoke or token refresh fails: the local deletion is not affected and the result is reported as not revoked.
+- Account deletion is refused: the atomic operation is reverted and no Remote Revoke is attempted.
+- Notification verification fails: an error response is returned and nothing changes.
+- Invalid setting combination: C1 stops the start of the Application with a configuration error.
+
+## Non-Goals
+
+- A shared base flow for Providers that exchange an authorization code.
+- A component that merges Users.
+- A component that ends sessions or protects accounts after a Provider Notification.
+- Storage of refreshed tokens during a disconnect.
+
+## Architectural Invariants
+
+- No User exists for a sign-up before its Consent is complete.
+- A User and its first Social Account are created together or not at all.
+- One Provider account belongs to at most one User.
+- One User has at most one Social Account per Provider.
+- A connect never signs in another User and never creates a User.
+- A sign-in never becomes a connect.
+- An email match never creates a Social Account.
+- A Provider Notification never changes a User.
+- A failure message never contains a technical cause or a secret value.
+
+## Resolved Decisions
+
+- RD-01: Two connect paths exist. Decided: each Provider connects the way its sign-in returns. Reason: the Google credential arrives on the page, and the other Providers return the browser.
+- RD-02: A connect and a sign-in share one callback. Decided: the Connect Intent is bound to one State value. Reason: another tab or button replaces a session-wide marker and changes the meaning of the callback.
+- RD-03: The order of deletion and Remote Revoke differs. Decided: disconnect revokes first, account deletion revokes last. Reason: a refused account deletion leaves the Provider connections unchanged.
+- RD-04: The GitHub original response is large. Decided: keep seven fields. Reason: the Pending Registration exceeds the size limit of a session kept in the browser.
+- RD-05: The Google RISC reaction is open. Decided: publish the event only. Reason: PRODUCT_SPEC.md assigns session termination and account protection to the Application.
+- RD-06: The use of the Provider nickname differs by Provider. Decided: a setting per Provider, on for Naver only. Reason: PRODUCT_SPEC.md FR-066.
