@@ -1,6 +1,6 @@
 // No JSX, so the host application's bundler needs no extra setup for files in vendor.
-import { createElement, useEffect, useState } from 'react';
-import { preload, startLogin } from './client.js';
+import { createElement, useEffect, useRef, useState } from 'react';
+import { preload, renderGoogleButton, startLogin, supportsGoogle } from './client.js';
 
 const BASE = 'inline-flex min-h-12 w-full items-center justify-center gap-2.5 rounded-xl px-4 py-3 text-[0.9375rem] font-bold leading-tight transition focus-visible:outline-3 focus-visible:outline-offset-2 disabled:opacity-60';
 
@@ -22,8 +22,51 @@ const BRANDS = {
     },
 };
 
+/**
+ * Google draws this button itself, so it takes Google's button options in place of a class and children.
+ * Renders nothing when Google is not enabled, and inside other apps, where Google does not support sign-in.
+ */
+export function GoogleLoginButton({ config, context = 'login', redirect, onError, button, className }) {
+    const element = useRef(null);
+    const report = useRef(onError);
+    const [isSupported, setIsSupported] = useState(true);
+    const isEnabled = isSupported && config.providers.some(item => item.name === 'google');
+    const options = JSON.stringify(button ?? {});
+
+    useEffect(() => {
+        report.current = onError;
+    });
+
+    useEffect(() => {
+        if (!isEnabled) return undefined;
+        if (!supportsGoogle()) {
+            setIsSupported(false);
+
+            return undefined;
+        }
+
+        // Google takes a width from 200 to 400 pixels and does not follow its container.
+        const width = Math.min(400, Math.max(200, Math.floor(element.current.clientWidth)));
+
+        return renderGoogleButton(config, element.current, {
+            context,
+            redirect,
+            button: { width, ...JSON.parse(options) },
+            onError: error => (report.current ?? console.error)(error),
+        });
+    }, [isEnabled, context, redirect, options]);
+
+    return isEnabled ? createElement('div', { ref: element, className, style: { minHeight: 44 } }) : null;
+}
+
 /** Renders nothing when the provider is not enabled. */
-export function SocialLoginButton({ config, provider: name, context = 'login', redirect, onError, className, children, ...props }) {
+export function SocialLoginButton(props) {
+    return props.provider === 'google'
+        ? createElement(GoogleLoginButton, { config: props.config, context: props.context, redirect: props.redirect, onError: props.onError, className: props.className })
+        : createElement(RedirectLoginButton, props);
+}
+
+function RedirectLoginButton({ config, provider: name, context = 'login', redirect, onError, className, children, ...props }) {
     const [pending, setPending] = useState(false);
     const provider = config.providers.find(item => item.name === name);
     const sdkUrl = provider?.sdk_url;

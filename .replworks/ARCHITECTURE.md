@@ -213,6 +213,7 @@
 - Code names: browser scripts `client`, `react`
 - Responsibilities:
   - Starts Kakao, Naver, and GitHub sign-in in the browser from the public client settings of C3.
+  - Has Google draw its button, and sends the credential to C9 or, for a connect, to C11.
   - Provides a button on top of these functions.
 - Inputs: public client settings, Context, destination.
 - Outputs: a Provider authentication request.

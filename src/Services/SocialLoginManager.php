@@ -433,7 +433,7 @@ class SocialLoginManager
     }
 
     /**
-     * Public settings for resources/js/client.js. Google and Apple render their own buttons and are left out.
+     * Public settings for resources/js/client.js. Apple renders its own button and is left out.
      *
      * @return array{state_url: string, providers: list<array<string, mixed>>}
      */
@@ -442,7 +442,7 @@ class SocialLoginManager
         $providers = [];
 
         foreach ($this->enabledProviders() as $name) {
-            if (! in_array($name, ['kakao', 'naver', 'github'], true)) {
+            if (! in_array($name, ['kakao', 'naver', 'google', 'github'], true)) {
                 continue;
             }
 
@@ -461,6 +461,12 @@ class SocialLoginManager
                 'sdk_url' => $provider->getJsSdkUrl() ?: null,
                 'authorize_url' => $config['authorize_url'] ?? null,
                 'redirect_url' => ($config['redirect'] ?? null) ?: route('social-auth.callback', $name),
+                // Google signs in on the page, with a nonce in place of the state.
+                ...($name === 'google' ? [
+                    'nonce_url' => route('social-auth.nonce', absolute: false),
+                    'callback_url' => route('social-auth.callback', $name, absolute: false),
+                    'connect_url' => route('social-auth.connect', $name, absolute: false),
+                ] : []),
             ];
         }
 

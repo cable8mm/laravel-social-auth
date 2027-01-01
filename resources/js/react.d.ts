@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, ReactElement, ReactNode } from 'react';
-import type { SocialAuthConfig, SocialLoginContext, SocialProviderName } from './client';
+import type { GoogleButtonOptions, SocialAuthConfig, SocialLoginContext, SocialProviderName } from './client';
 
 export interface SocialLoginButtonProps
     extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type' | 'onClick' | 'onError'> {
@@ -17,3 +17,17 @@ export interface SocialLoginButtonProps
 }
 
 export function SocialLoginButton(props: SocialLoginButtonProps): ReactElement | null;
+
+export interface GoogleLoginButtonProps {
+    config: SocialAuthConfig;
+    context?: SocialLoginContext;
+    /** The page to return to; the current page by default. */
+    redirect?: string;
+    onError?: (error: unknown) => void;
+    /** Google's own button options. The width follows the container when it is left out. */
+    button?: GoogleButtonOptions;
+    /** The class of the element around the button. */
+    className?: string;
+}
+
+export function GoogleLoginButton(props: GoogleLoginButtonProps): ReactElement | null;

@@ -476,7 +476,7 @@ php artisan config:clear
 
 ### React / Inertia에서 사용
 
-Blade 버튼 없이 카카오, 네이버, GitHub 로그인을 시작할 수 있습니다. Google과 Apple은 provider의 SDK가 버튼을 직접 그리므로 Blade 컴포넌트를 사용하세요.
+Blade 버튼 없이 카카오, 네이버, Google, GitHub 로그인을 시작할 수 있습니다. Apple은 Blade 컴포넌트를 사용하세요.
 
 서버에서 공개 설정을 화면에 전달합니다. secret과 REST API 키는 들어 있지 않습니다.
 
@@ -508,6 +508,28 @@ import { SocialLoginButton } from "../../vendor/cable8mm/laravel-social-auth/res
 ```css
 @source '../../vendor/cable8mm/laravel-social-auth/resources/js';
 ```
+
+#### Google 버튼
+
+Google은 자체 SDK가 버튼을 직접 그리므로 `className`과 `children`으로 모양을 바꿀 수 없습니다. 대신 [Google의 버튼 옵션](https://developers.google.com/identity/gsi/web/reference/js-reference#GsiButtonConfiguration)을 전달합니다.
+
+```jsx
+import { GoogleLoginButton } from "../../vendor/cable8mm/laravel-social-auth/resources/js/react.js";
+
+<GoogleLoginButton
+    config={socialAuth}
+    button={{ theme: "filled_black", shape: "pill" }}
+    onError={() => setMessage("로그인하지 못했어요.")}
+/>;
+```
+
+- `width`를 생략하면 버튼을 감싼 요소의 너비를 따릅니다. Google은 400px까지 허용합니다.
+- 버튼이 화면에 나타날 때 Google SDK를 불러옵니다. 미리 불러오지 않으려면 로그인 창을 열 때 렌더링하세요.
+- 한 화면에서는 마지막에 그린 Google 버튼 하나만 동작합니다. 같은 화면에서 Blade의 Google 버튼이나 One Tap과 함께 쓰지 마세요.
+- 카카오톡 같은 앱 안의 브라우저에서는 Google이 로그인을 지원하지 않으므로 버튼을 그리지 않습니다. `supportsGoogle()`로 확인할 수 있습니다.
+- `Cross-Origin-Opener-Policy`를 사용한다면 `same-origin-allow-popups`로 설정해야 로그인 창이 열립니다.
+
+React가 아니면 `client.js`의 `renderGoogleButton(config, element, options)`을 사용합니다. 반환된 함수를 호출하면 버튼을 더 이상 사용하지 않습니다.
 
 React가 아니거나 버튼을 직접 만들면 함수만 사용합니다.
 
