@@ -1,5 +1,14 @@
 # Release Notes
 
+## v1.6.0 - 2027-01-01
+
+### What's Changed
+
+* test: show received webhook notifications in the workbench by [@replworks-bot](https://github.com/replworks-bot) in https://github.com/cable8mm/laravel-social-auth/pull/55
+* feat: offer the google button to react pages by [@replworks-bot](https://github.com/replworks-bot) in https://github.com/cable8mm/laravel-social-auth/pull/56
+
+**Full Changelog**: https://github.com/cable8mm/laravel-social-auth/compare/v1.5.0...v1.6.0
+
 ## v1.5.0 - 2027-01-01
 
 ### What's Changed
