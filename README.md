@@ -39,6 +39,11 @@ Laravel session 로그인
 
 즉, 사용성은 provider의 공식 JS SDK에 맡기고, 인증 결과 검증과 사용자·SNS 계정 연결은 Laravel 서버에서 처리합니다. 그 대신 provider마다 SDK와 응답 형식이 다르므로 Socialite보다 설정과 구현이 provider별로 구체적이라는 trade-off가 있습니다.
 
+## 사용 중인 사이트
+
+- [와이파이 노트](https://wifinote.net): Google, 카카오, 네이버 로그인
+- [Yovie](https://etern.co.kr): 적용 작업 중
+
 ## 요구사항
 
 - PHP 8.3+
