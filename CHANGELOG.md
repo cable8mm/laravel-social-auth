@@ -1,5 +1,16 @@
 # Release Notes
 
+## v1.4.0 - 2027-01-01
+
+### What's Changed
+
+* build(deps-dev): bump vite from 8.3.4 to 8.4.4 in /workbench by [@dependabot](https://github.com/dependabot)\[bot\] in https://github.com/cable8mm/laravel-social-auth/pull/49
+* feat: support application-owned UI and account deletion by [@replworks-bot](https://github.com/replworks-bot) in https://github.com/cable8mm/laravel-social-auth/pull/50
+* docs: restructure spec documents to the repl format by [@replworks-bot](https://github.com/replworks-bot) in https://github.com/cable8mm/laravel-social-auth/pull/51
+* docs: list the sites that use the package by [@replworks-bot](https://github.com/replworks-bot) in https://github.com/cable8mm/laravel-social-auth/pull/52
+
+**Full Changelog**: https://github.com/cable8mm/laravel-social-auth/compare/v1.3.1...v1.4.0
+
 ## v1.3.1 - 2026-11-11
 
 ### What's Changed
@@ -34,11 +45,11 @@
 
 ### What's Changed
 
-* build(deps-dev): bump vite from 8.3.0 to 8.3.4 in /workbench by [@dependabot](https://github.com/dependabot)[bot] in https://github.com/cable8mm/laravel-social-auth/pull/36
+* build(deps-dev): bump vite from 8.3.0 to 8.3.4 in /workbench by [@dependabot](https://github.com/dependabot)\[bot\] in https://github.com/cable8mm/laravel-social-auth/pull/36
 
 ### New Contributors
 
-* [@dependabot](https://github.com/dependabot)[bot] made their first contribution in https://github.com/cable8mm/laravel-social-auth/pull/36
+* [@dependabot](https://github.com/dependabot)\[bot\] made their first contribution in https://github.com/cable8mm/laravel-social-auth/pull/36
 
 **Full Changelog**: https://github.com/cable8mm/laravel-social-auth/compare/v1.2.0...v1.2.1
 
