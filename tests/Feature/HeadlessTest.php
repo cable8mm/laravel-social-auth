@@ -10,6 +10,7 @@ use Cable8mm\LaravelSocialAuth\Tests\Fixtures\User;
 use Cable8mm\LaravelSocialAuth\Tests\TestCase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 class HeadlessTest extends TestCase
@@ -77,6 +78,18 @@ class HeadlessTest extends TestCase
         $this->assertSame([null, null, null], [$account->email, $account->nickname, $account->avatar]);
         $this->assertSame([], $account->raw);
         $this->assertNull(User::sole()->email);
+    }
+
+    public function test_a_sign_up_without_an_email_needs_no_email_verified_at_column(): void
+    {
+        config(['social-auth.store_profile' => false]);
+        Schema::dropColumns('users', 'email_verified_at');
+
+        $this->kakaoCallback();
+        $this->post(route('social-auth.consent.submit'), ['terms_of_service' => 1, 'privacy_policy' => 1])
+            ->assertRedirect('/');
+
+        $this->assertNotNull(User::sole()->terms_accepted_at);
     }
 
     public function test_turning_profile_storage_off_clears_the_profile_at_the_next_login(): void

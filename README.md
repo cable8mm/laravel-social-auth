@@ -666,7 +666,7 @@ SocialAuth::generateNonce();
 | 자동 이메일 병합        | 금지                                           |
 | SNS 가입                | pending → 약관 동의 후 생성                    |
 | password                | 항상 null                                      |
-| email_verified_at       | provider 검증 플래그 따름                      |
+| email_verified_at       | provider 검증 플래그 따름, 이메일이 없으면 열이 없어도 됨 |
 | Kakao name              | users.name 자동 매핑 안 함                     |
 | provider 이름 없음      | users.name = null (기본값은 애플리케이션 몫)   |
 | nickname                | Naver는 provider 닉네임, 그 외는 generator     |

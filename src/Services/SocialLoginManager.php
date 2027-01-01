@@ -662,9 +662,8 @@ class SocialLoginManager
             'nickname' => $nickname,
         ]);
 
-        $userFields = [
-            'email_verified_at' => $emailVerifiedAt,
-        ];
+        // Without a verified email nothing is written, so applications that keep no email need no such column.
+        $userFields = $emailVerifiedAt === null ? [] : ['email_verified_at' => $emailVerifiedAt];
 
         foreach (config('social-auth.consent.user_fields', []) as $term => $field) {
             if (is_string($field) && $field !== '') {
